@@ -1,0 +1,13 @@
+{
+  "manifest_sha256": "67bc84e81505b88f0c86e6fe3e5be39985a6059a1507bfa0cd4e67505d5482b6",
+  "regions": 4500,
+  "images": 448,
+  "always_no_crop_CIDEr": 0.3480376519346048,
+  "always_crop_CIDEr": 0.3718005290459654,
+  "frozen_balanced_threshold_rate": 0.6197777777777778,
+  "per_size_crop_gain": {
+    "small": 0.03354145421371962,
+    "medium": 0.03950750857262085,
+    "large": -0.001760331452258543
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "test_manifest_sha256": "a57dbfaf8dada3cc93433cc4799af646c08e70f1d421b3c5e606c8327b41fc51",
+  "development_regions": 9500,
+  "development_images": 960,
+  "model_sha256": "373e97660e576983b467b1e22c0fd746a5acb9cd714b68fea9073edb2999e97b",
+  "seed": 20261203,
+  "budgets": [
+    0.25,
+    0.5,
+    0.608,
+    0.75
+  ],
+  "primary_budget": 0.608,
+  "primary_comparison": "language_router vs area, global budget .608",
+  "secondary_comparisons": "spatial router, geometry control, and budget matched within development area bins",
+  "success_criterion": "positive paired CIDEr lower bound vs area on independent images; direction consistent across development transfers",
+  "endpoint_scores": "CIDEr primary, ROUGE-L secondary; same captions, references, and tokenization within test",
+  "features": {
+    "geometry_model": [
+      "area_fraction",
+      "patch_count",
+      "short_side",
+      "aspect_ratio"
+    ],
+    "spatial_router": [
+      "area_fraction",
+      "patch_count",
+      "short_side",
+      "aspect_ratio",
+      "coherence",
+      "mean_cosine",
+      "variance_cosine",
+      "dispersion",
+      "aggregation_change",
+      "patch_fill",
+      "context_present",
+      "context_separation",
+      "whole_image_separation"
+    ],
+    "language_router": [
+      "area_fraction",
+      "patch_count",
+      "short_side",
+      "aspect_ratio",
+      "coherence",
+      "mean_cosine",
+      "variance_cosine",
+      "dispersion",
+      "aggregation_change",
+      "patch_fill",
+      "context_present",
+      "context_separation",
+      "whole_image_separation",
+      "core_memory_max_cosine",
+      "core_memory_margin",
+      "core_memory_entropy",
+      "core_minus_context_memory_margin",
+      "core_minus_context_memory_max_cosine",
+      "core_minus_context_memory_entropy",
+      "text_context_separation",
+      "text_alignment"
+    ]
+  },
+  "settings": {
+    "early_stopping": false,
+    "max_iter": 80,
+    "max_leaf_nodes": 7,
+    "min_samples_leaf": 100,
+    "learning_rate": 0.055,
+    "l2_regularization": 7.0,
+    "random_state": 20261203
+  },
+  "size_edges": [
+    0.0030741288981288983,
+    0.0066743898671609535,
+    0.011133617547111526,
+    0.017482109161884442,
+    0.025423877011222767,
+    0.037424239106496775,
+    0.052687489951489946,
+    0.0776413624023036,
+    0.11169962577962579,
+    0.16194454324574806,
+    0.25353835811247577,
+    0.45696752642065164
+  ],
+  "quality_configuration": {
+    "id": "D_asymmetric",
+    "family": "D",
+    "weight_rule": "piecewise",
+    "size_signal": "mixed_support",
+    "limits": [
+      0.24,
+      0.58
+    ],
+    "weights": [
+      0.3,
+      0.8,
+      0.5
+    ],
+    "detail_scale": 1.2,
+    "detail_resolution": 518,
+    "detail_pool": {
+      "method": "overlap_semantic"
+    },
+    "original_pool": {
+      "method": "residual",
+      "residual": 0.25
+    }
+  },
+  "balanced_gate": {
+    "components": [
+      [
+        "mixed_support",
+        "low"
+      ],
+      [
+        "mean_cosine",
+        "low"
+      ],
+      [
+        "variance_cosine",
+        "high"
+      ]
+    ],
+    "budget": 0.7,
+    "ranges": [
+      [
+        0.13416408002376556,
+        1.0
+      ],
+      [
+        0.5693936944007874,
+        0.8543006777763367
+      ],
+      [
+        0.005256963893771172,
+        0.02952815406024456
+      ]
+    ],
+    "threshold": 0.3944464325904846
+  }
+}

@@ -4,6 +4,7 @@
 /data/
 /runs/
 /results/*
+!/results/crop_budget/
 !/results/main_results.csv
 !/results/ablation.csv
 
