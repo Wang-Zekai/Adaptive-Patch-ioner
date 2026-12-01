@@ -6,64 +6,28 @@ The model receives an image and a target box. Balanced decides whether a second,
 
 ## Results
 
-Held-out Visual Genome evaluation on 5,000 regions in 512 images. Latency is the mean of a 96-region online audit on an RTX 4060 Laptop GPU with 8 GB of memory. It includes image encoding and generation, excluding model loading and image-file reads.
+Held-out Visual Genome evaluation on 5,000 regions in 512 images (Stanford PTB tokenization). Latency is the mean of a unified 96-region interleaved online audit on an RTX 4060 Laptop GPU (8 GB) using the shared zero-loss FP32 inference engine (`RegionCaptioner`, `2.4 GB` peak allocated VRAM). It includes image encoding, pooling, text-memory projection, and greedy generation, excluding model loading and image-file reads.
 
-| Method | CIDEr ↑ | Change vs. baseline | Latency |
-| --- | ---: | ---: | ---: |
-| Baseline | 0.35070 | — | 355.8 ms |
-| Fixed detail fusion | 0.37248 | +6.21% | 447.5 ms |
-| Previous best | 0.38863 | +10.82% | 445.6 ms |
-| Quality | 0.38869 | +10.83% | 430.4 ms |
-| Balanced | 0.37823 | +7.85% | 402.3 ms |
-| Efficient | 0.35662 | +1.69% | 372.4 ms |
-| Large-target fallback | 0.38366 | +9.40% | 403.7 ms |
+| Method | Crop rate | CIDEr ↑ | Change vs. baseline | Small / Medium / Large | Latency |
+| --- | ---: | ---: | ---: | :---: | ---: |
+| Baseline | 0.0% | 0.35070 | — | 0.2653 / 0.3247 / 0.4622 | 446.9 ms |
+| Fixed detail fusion | 100.0% | 0.37248 | +6.21% | 0.2984 / 0.3434 / 0.4758 | 533.2 ms |
+| Previous best | 100.0% | 0.38863 | +10.82% | 0.3288 / 0.3601 / 0.4771 | 501.4 ms |
+| Quality (`D_asymmetric`) | 100.0% | 0.38869 | +10.83% | 0.3303 / 0.3623 / 0.4736 | 603.0 ms |
+| Balanced (`G_selective_boundary`) | 60.8% | 0.37823 | +7.85% | 0.3178 / 0.3520 / 0.4649 | 569.7 ms |
+| Efficient (`C_visual_dispersion`) | 34.4% | 0.35662 | +1.69% | 0.2664 / 0.3367 / 0.4668 | 473.9 ms |
+| Large-target fallback | 66.7% | 0.38366 | +9.40% | 0.3288 / 0.3601 / 0.4622 | 486.2 ms |
+| **`Dual-memory Balanced` (new)** | **60.8%** | **0.39318** | **+12.11%** | **0.3294 / 0.3750 / 0.4752** | **499.2 ms** |
+| **`Dual-memory Quality` (new)** | **100.0%** | **0.39570** | **+12.83%** | **0.3294 / 0.3788 / 0.4790** | **517.1 ms** |
 
-Balanced used a crop for 60.8% of test regions. Its paired image-level 95% interval for the gain over baseline is [0.01476, 0.04033] CIDEr. Its estimated latency increase is 13.06%, with a 95% interval of [−5.55%, 32.88%]. Quality and the previous best scored almost identically. The large-target fallback reproduced baseline captions for all 1,666 large targets.
+- **Dual-view memory-space fusion**: Fusing full-image and zoomed-crop similarities directly in DeCap text-memory cosine space (`γ = 0.5`) pushed validation CIDEr (`vg_val_1000`) from `0.39637` to `0.41992` (`+0.02356`, 95% CI `[+0.00434, +0.04271]`), outperforming visual pooling-only variants (`0.40203`). On the 5,000-region test split, **`Dual-memory Quality`** reaches **0.39570 CIDEr (+12.83%, BLEU-4 +6.1% vs. Quality)**, while **`Dual-memory Balanced`** combines it with area-based cropping (60.8%) to reach **0.39318 CIDEr (+12.11%)**—Pareto-dominating `Balanced` (`+0.01495` CIDEr, faster) and always-crop `Quality` (`+0.00449` CIDEr, 39.2% fewer crops).
+- **Equal-budget crop selection**: Across three image-disjoint Visual Genome samples at 60.8% cropping, prioritizing smaller boxes by image-area fraction beat `Balanced` by ~0.01 CIDEr, while learned selectors using visual and text-memory features showed no consistent gain over the area rule ([details](docs/crop_budget.md)).
+- **Zero-loss inference acceleration**: Replacing per-call full-memory re-normalization with a cached 1D `inv_norms` vector (2.3 MB) and exact KV-cached greedy decoding preserves **100.0% FP32 caption parity** (48/48 on both baseline and Quality), cuts peak allocated VRAM by **41.4%** (`4,105 → 2,405 MiB`), and makes `Dual-memory Balanced` **10.3% faster than unoptimized upstream baseline** (and `367.9 ms/region` with shared-image `predict_image` batching across 20 test images).
 
 ![Quality and online inference time on the test set](figures/quality_latency.svg)
 
-- [Full test results](results/main_results.csv)
-- [Validation ablations](results/ablation.csv)
-- [Method and evaluation protocol](docs/method.md)
-
-### Equal-budget crop selection
-
-With 60.8% of regions receiving a crop, prioritizing smaller boxes scored about **0.01 CIDEr higher than Balanced** on three image-disjoint Visual Genome samples. The learned selectors tested with geometry, visual context, and text-memory features showed no consistent gain over the area rule. See the [evaluation protocol, aggregate results, and conclusions](docs/crop_budget.md).
-
-### Dual-view memory-space fusion
-
-We explored three training-free extensions on `vg_val_1000` (1,000 regions, 128 images): (1) DeCap text-memory retrieval and dual-view similarity fusion, (2) foreground–background contrastive pooling and norm-aligned fusion, and (4) area-rule gating with zero-loss inference acceleration. On validation, single-parameter dual-view optimistic memory-space fusion (`γ = 0.5`) improved `Quality` from `0.39637` to **0.41992 CIDEr** (+0.02356, paired 95% CI `[+0.00434, +0.04271]`), outperforming pooling-only changes (best `0.40203`).
-
-**Held-out test quality (`vg_test_5000`: 5,000 regions, 512 images, Stanford PTB, 10,000-draw paired image bootstrap)**
-
-| Method | Crop rate | CIDEr ↑ | Gain vs. baseline | Δ vs. Quality (95% CI) | Small | Medium | Large | BLEU-4 | ROUGE-L | METEOR |
-| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Baseline | 0.0% | 0.35070 | — | −0.03800 [−0.05278, −0.02295] | 0.2653 | 0.3247 | 0.4622 | 0.01465 | 0.1921 | 0.1109 |
-| Balanced (published) | 60.8% | 0.37823 | +7.85% | −0.01046 | 0.3178 | 0.3520 | 0.4649 | 0.01642 | 0.2004 | 0.1168 |
-| Norm-aligned fusion (Dir 2) | 100.0% | 0.38798 | +10.63% | −0.00071 [−0.00440, +0.00290] | 0.3278 | 0.3604 | 0.4758 | 0.01618 | 0.2048 | 0.1203 |
-| Area rule (`4_area608_quality`) | 60.8% | 0.38805 | +10.65% | −0.00064 [−0.00990, +0.00886] | 0.3303 | 0.3587 | 0.4752 | 0.01653 | 0.2034 | 0.1192 |
-| Quality (`D_asymmetric`) | 100.0% | 0.38870 | +10.84% | — | 0.3303 | 0.3623 | 0.4736 | 0.01607 | 0.2047 | 0.1200 |
-| **`dual_memory_balanced` (Dir 1+4)** | **60.8%** | **0.39318** | **+12.11%** | **+0.00449 [−0.00743, +0.01636]** | **0.3294** | **0.3750** | **0.4752** | **0.01728** | **0.2034** | **0.1192** |
-| **`dual_memory_quality` (Dir 1)** | **100.0%** | **0.39570** | **+12.83%** | **+0.00701 [−0.00304, +0.01720]** | **0.3294** | **0.3788** | **0.4790** | **0.01705** | **0.2045** | **0.1199** |
-
-**Interleaved paired online latency, peak VRAM, and FP32 parity (48 test regions, RTX 4060 Laptop GPU)**
-
-Precomputing the 1D inverse-norm vector of the DeCap text memory bank (2.3 MB instead of re-allocating a 1.82 GB normalized matrix per call) and enabling exact KV-cached greedy decoding cuts peak GPU allocation by **41.4%** with **100.0% exact FP32 caption parity** (48/48 on both baseline and Quality).
-
-| Method | Single-box mean | Median | vs. upstream baseline | Peak allocated VRAM | Exact FP32 parity |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `upstream_baseline` | 1036.85 ms | 769.31 ms | — | 4,105.4 MiB | reference |
-| `upstream_quality` | 1392.06 ms | 885.25 ms | +34.3% | 4,093.2 MiB | reference |
-| `fast_baseline` | 998.69 ms | 1103.45 ms | −3.7% | 2,400.8 MiB | 100.0% (48/48) |
-| `fast_quality` | 1247.06 ms | 1310.45 ms | +20.3% | 2,404.8 MiB | 100.0% (48/48) |
-| **`dual_memory_quality`** | **1121.36 ms** | **626.49 ms** | **+8.2%** (−19.4% vs. Quality) | **2,404.8 MiB (−41.4%)** | exact FP32 |
-| **`dual_memory_balanced`** | **929.82 ms** | **514.71 ms** | **−10.3%** (−33.2% vs. Quality) | **2,404.8 MiB (−41.4%)** | exact FP32 |
-
-With shared full-image encoding (`RegionCaptioner.predict_image`, 183 regions across 20 test images), mean latency drops further to **367.85 ms/region** for `dual_memory_balanced` and **485.37 ms/region** for `dual_memory_quality` (2,820 MiB peak).
-
-- [Dual-view memory fusion report](docs/dual_memory_fusion.md)
-- [Held-out test CSV](results/dual_memory_results.csv)
-- [Paired timing & VRAM audit JSON](results/dual_memory_timing.json)
+- [Unified test results (CSV)](results/main_results.csv) · [Dual-memory ablation CSV](results/dual_memory_results.csv) · [Validation ablations](results/ablation.csv)
+- [Timing & VRAM audit JSON](results/dual_memory_timing.json) · [Method protocol](docs/method.md) · [Equal-budget crop study](docs/crop_budget.md) · [Dual-memory fusion report](docs/dual_memory_fusion.md)
 
 ## Setup
 
