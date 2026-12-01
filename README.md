@@ -32,7 +32,38 @@ With 60.8% of regions receiving a crop, prioritizing smaller boxes scored about 
 
 ### Dual-view memory-space fusion
 
-Fusing the full-image and zoomed-crop views directly in DeCap text-memory cosine space (`dual_memory_quality`, γ = 0.5) raised held-out 5,000-region CIDEr to **0.39570 (+12.83% over baseline, +0.00701 over Quality)** with all model weights frozen. Pairing it with the 60.8% area-fraction crop gate (`dual_memory_balanced`) achieved **0.39318 CIDEr (+12.11%)**—outperforming always-crop Quality while skipping 39.2% of crops. See [docs/dual_memory_fusion.md](docs/dual_memory_fusion.md) and [results/dual_memory_results.csv](results/dual_memory_results.csv).
+We explored three training-free extensions on `vg_val_1000` (1,000 regions, 128 images): (1) DeCap text-memory retrieval and dual-view similarity fusion, (2) foreground–background contrastive pooling and norm-aligned fusion, and (4) area-rule gating with zero-loss inference acceleration. On validation, single-parameter dual-view optimistic memory-space fusion (`γ = 0.5`) improved `Quality` from `0.39637` to **0.41992 CIDEr** (+0.02356, paired 95% CI `[+0.00434, +0.04271]`), outperforming pooling-only changes (best `0.40203`).
+
+**Held-out test quality (`vg_test_5000`: 5,000 regions, 512 images, Stanford PTB, 10,000-draw paired image bootstrap)**
+
+| Method | Crop rate | CIDEr ↑ | Gain vs. baseline | Δ vs. Quality (95% CI) | Small | Medium | Large | BLEU-4 | ROUGE-L | METEOR |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 0.0% | 0.35070 | — | −0.03800 [−0.05278, −0.02295] | 0.2653 | 0.3247 | 0.4622 | 0.01465 | 0.1921 | 0.1109 |
+| Balanced (published) | 60.8% | 0.37823 | +7.85% | −0.01046 | 0.3178 | 0.3520 | 0.4649 | 0.01642 | 0.2004 | 0.1168 |
+| Norm-aligned fusion (Dir 2) | 100.0% | 0.38798 | +10.63% | −0.00071 [−0.00440, +0.00290] | 0.3278 | 0.3604 | 0.4758 | 0.01618 | 0.2048 | 0.1203 |
+| Area rule (`4_area608_quality`) | 60.8% | 0.38805 | +10.65% | −0.00064 [−0.00990, +0.00886] | 0.3303 | 0.3587 | 0.4752 | 0.01653 | 0.2034 | 0.1192 |
+| Quality (`D_asymmetric`) | 100.0% | 0.38870 | +10.84% | — | 0.3303 | 0.3623 | 0.4736 | 0.01607 | 0.2047 | 0.1200 |
+| **`dual_memory_balanced` (Dir 1+4)** | **60.8%** | **0.39318** | **+12.11%** | **+0.00449 [−0.00743, +0.01636]** | **0.3294** | **0.3750** | **0.4752** | **0.01728** | **0.2034** | **0.1192** |
+| **`dual_memory_quality` (Dir 1)** | **100.0%** | **0.39570** | **+12.83%** | **+0.00701 [−0.00304, +0.01720]** | **0.3294** | **0.3788** | **0.4790** | **0.01705** | **0.2045** | **0.1199** |
+
+**Interleaved paired online latency, peak VRAM, and FP32 parity (48 test regions, RTX 4060 Laptop GPU)**
+
+Precomputing the 1D inverse-norm vector of the DeCap text memory bank (2.3 MB instead of re-allocating a 1.82 GB normalized matrix per call) and enabling exact KV-cached greedy decoding cuts peak GPU allocation by **41.4%** with **100.0% exact FP32 caption parity** (48/48 on both baseline and Quality).
+
+| Method | Single-box mean | Median | vs. upstream baseline | Peak allocated VRAM | Exact FP32 parity |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `upstream_baseline` | 1036.85 ms | 769.31 ms | — | 4,105.4 MiB | reference |
+| `upstream_quality` | 1392.06 ms | 885.25 ms | +34.3% | 4,093.2 MiB | reference |
+| `fast_baseline` | 998.69 ms | 1103.45 ms | −3.7% | 2,400.8 MiB | 100.0% (48/48) |
+| `fast_quality` | 1247.06 ms | 1310.45 ms | +20.3% | 2,404.8 MiB | 100.0% (48/48) |
+| **`dual_memory_quality`** | **1121.36 ms** | **626.49 ms** | **+8.2%** (−19.4% vs. Quality) | **2,404.8 MiB (−41.4%)** | exact FP32 |
+| **`dual_memory_balanced`** | **929.82 ms** | **514.71 ms** | **−10.3%** (−33.2% vs. Quality) | **2,404.8 MiB (−41.4%)** | exact FP32 |
+
+With shared full-image encoding (`RegionCaptioner.predict_image`, 183 regions across 20 test images), mean latency drops further to **367.85 ms/region** for `dual_memory_balanced` and **485.37 ms/region** for `dual_memory_quality` (2,820 MiB peak).
+
+- [Dual-view memory fusion report](docs/dual_memory_fusion.md)
+- [Held-out test CSV](results/dual_memory_results.csv)
+- [Paired timing & VRAM audit JSON](results/dual_memory_timing.json)
 
 ## Setup
 
@@ -65,6 +96,8 @@ Give the box as `x y width height` in pixels of the input image.
 ```bash
 python scripts/evaluate.py --config configs/baseline.yaml --image assets/examples/dog-frisbee.jpg --bbox 50 50 200 150
 python scripts/evaluate.py --config configs/adaptive.yaml --method balanced --image assets/examples/dog-frisbee.jpg --bbox 50 50 200 150
+python scripts/evaluate.py --config configs/adaptive.yaml --method dual_memory_quality --image assets/examples/dog-frisbee.jpg --bbox 50 50 200 150
+python scripts/evaluate.py --config configs/adaptive.yaml --method dual_memory_balanced --image assets/examples/dog-frisbee.jpg --bbox 50 50 200 150
 ```
 
 To evaluate region captions against local references, supply a dataset manifest and the directory relative to which its image paths resolve.
