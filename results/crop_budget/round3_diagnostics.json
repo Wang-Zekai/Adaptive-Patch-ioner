@@ -1,0 +1,21 @@
+{
+  "regions": 3200,
+  "images": 384,
+  "size_groups": {
+    "small": 1195,
+    "medium": 1095,
+    "large": 910
+  },
+  "group_gain_always_crop": {
+    "small": 0.035672881735102094,
+    "medium": 0.04082727420921687,
+    "large": -0.0019865785395975
+  },
+  "no_crop_CIDEr": 0.3396015213955696,
+  "always_crop_CIDEr": 0.3663287627897901,
+  "captions_identical": 334,
+  "area_cropped_with_negative_gain": 698,
+  "area_skipped_with_positive_gain": 476,
+  "area_missed_positive_gain_per_region": 0.043777272411916,
+  "oracle_minus_area_CIDEr": 0.0909281122667533
+}

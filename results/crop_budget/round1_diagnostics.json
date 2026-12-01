@@ -1,0 +1,37 @@
+{
+  "manifest_sha256": "0492e52c445b484dfa3848a1b7c7aa858915d02a2b046e4eab5750c8297d74b1",
+  "regions": 5000,
+  "images": 512,
+  "locked_gate_crops": 3040,
+  "no_crop_CIDEr": 0.3643945091587916,
+  "always_crop_CIDEr": 0.38869449979527343,
+  "asset_replay_no_crop_disagreements": [],
+  "archive_gate_mask_matches": 5000,
+  "positive_crop_gain_counts": {
+    "improved": 2075,
+    "unchanged": 1116,
+    "worsened": 1809
+  },
+  "random_trials": 256,
+  "bootstrap_resamples": 10000,
+  "random_seed": 20261201,
+  "oracle_upper_at_most_budget": 0.4866931211709407,
+  "balanced_size_matched_random_CIDEr": 0.3784970180776347,
+  "exploratory_paired_effects": {
+    "balanced_minus_random_matched_within_size_groups": [
+      -0.0002632276242022206,
+      -0.006573336838291142,
+      0.005896044193437424
+    ],
+    "area_minus_always_crop": [
+      -0.0006403223651297887,
+      -0.00984710799738605,
+      0.008680031262027852
+    ]
+  },
+  "per_group_crop_gain": {
+    "small": 0.05008471100885619,
+    "medium": 0.02446547247247983,
+    "large": -0.0016657879237563108
+  }
+}

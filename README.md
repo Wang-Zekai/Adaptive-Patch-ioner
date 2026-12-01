@@ -26,6 +26,10 @@ Balanced used a crop for 60.8% of test regions. Its paired image-level 95% inter
 - [Validation ablations](results/ablation.csv)
 - [Method and evaluation protocol](docs/method.md)
 
+### Equal-budget crop selection
+
+With 60.8% of regions receiving a crop, prioritizing smaller boxes scored about **0.01 CIDEr higher than Balanced** on three image-disjoint Visual Genome samples. The learned selectors tested with geometry, visual context, and text-memory features showed no consistent gain over the area rule. See the [evaluation protocol, aggregate results, and conclusions](docs/crop_budget.md).
+
 ## Setup
 
 Use Python 3.10, CUDA-enabled PyTorch 2.5.1, and torchvision 0.20.1. An example Conda environment is shown below.

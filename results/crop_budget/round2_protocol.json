@@ -1,0 +1,118 @@
+{
+  "seed": 20261202,
+  "budgets": [
+    0.25,
+    0.5,
+    0.608,
+    0.75
+  ],
+  "primary_budget": 0.608,
+  "primary_comparison": "visual_geometry_model minus area; then visual_geometry_model minus geometry_model",
+  "same_size_diagnostic": "identical budgets within size groups and fixed development area deciles",
+  "development_area_decile_edges": [
+    0.004266133333333334,
+    0.009546181695714407,
+    0.01726395223880597,
+    0.02703001081081081,
+    0.043706173239107374,
+    0.07016476717681537,
+    0.11477577489962609,
+    0.18513299641104522,
+    0.3594484197921568
+  ],
+  "test_manifest_sha256": "67bc84e81505b88f0c86e6fe3e5be39985a6059a1507bfa0cd4e67505d5482b6",
+  "development_manifest_sha256": "0492e52c445b484dfa3848a1b7c7aa858915d02a2b046e4eab5750c8297d74b1",
+  "development_regions": 5000,
+  "development_images": 512,
+  "models_sha256": "8bf03b538a39deacb761ec0ceaec8346d19d99a98c85ce20835cb47b8fe3fce8",
+  "features": {
+    "geometry_model": [
+      "area_fraction",
+      "patch_count",
+      "short_side",
+      "aspect_ratio"
+    ],
+    "visual_geometry_model": [
+      "area_fraction",
+      "patch_count",
+      "short_side",
+      "aspect_ratio",
+      "coherence",
+      "mean_cosine",
+      "variance_cosine",
+      "dispersion",
+      "aggregation_change"
+    ]
+  },
+  "model_settings": {
+    "max_iter": 100,
+    "max_leaf_nodes": 7,
+    "min_samples_leaf": 65,
+    "learning_rate": 0.05,
+    "l2_regularization": 5.0,
+    "early_stopping": false,
+    "random_state": 20261202
+  },
+  "development_oof_CIDEr_at_primary_budget": {
+    "area": 0.3880541774301437,
+    "geometry_model": 0.38155515838514265,
+    "visual_geometry_model": 0.381424069890387
+  },
+  "quality_configuration": {
+    "id": "D_asymmetric",
+    "family": "D",
+    "weight_rule": "piecewise",
+    "size_signal": "mixed_support",
+    "limits": [
+      0.24,
+      0.58
+    ],
+    "weights": [
+      0.3,
+      0.8,
+      0.5
+    ],
+    "detail_scale": 1.2,
+    "detail_resolution": 518,
+    "detail_pool": {
+      "method": "overlap_semantic"
+    },
+    "original_pool": {
+      "method": "residual",
+      "residual": 0.25
+    }
+  },
+  "balanced_gate": {
+    "components": [
+      [
+        "mixed_support",
+        "low"
+      ],
+      [
+        "mean_cosine",
+        "low"
+      ],
+      [
+        "variance_cosine",
+        "high"
+      ]
+    ],
+    "budget": 0.7,
+    "ranges": [
+      [
+        0.13416408002376556,
+        1.0
+      ],
+      [
+        0.5693936944007874,
+        0.8543006777763367
+      ],
+      [
+        0.005256963893771172,
+        0.02952815406024456
+      ]
+    ],
+    "threshold": 0.3944464325904846
+  },
+  "label": "CIDEr(crop caption) minus CIDEr(no-crop caption), same references and IDF within split"
+}
