@@ -30,6 +30,10 @@ Balanced used a crop for 60.8% of test regions. Its paired image-level 95% inter
 
 With 60.8% of regions receiving a crop, prioritizing smaller boxes scored about **0.01 CIDEr higher than Balanced** on three image-disjoint Visual Genome samples. The learned selectors tested with geometry, visual context, and text-memory features showed no consistent gain over the area rule. See the [evaluation protocol, aggregate results, and conclusions](docs/crop_budget.md).
 
+### Dual-view memory-space fusion
+
+Fusing the full-image and zoomed-crop views directly in DeCap text-memory cosine space (`dual_memory_quality`, γ = 0.5) raised held-out 5,000-region CIDEr to **0.39570 (+12.83% over baseline, +0.00701 over Quality)** with all model weights frozen. Pairing it with the 60.8% area-fraction crop gate (`dual_memory_balanced`) achieved **0.39318 CIDEr (+12.11%)**—outperforming always-crop Quality while skipping 39.2% of crops. See [docs/dual_memory_fusion.md](docs/dual_memory_fusion.md) and [results/dual_memory_results.csv](results/dual_memory_results.csv).
+
 ## Setup
 
 Use Python 3.10, CUDA-enabled PyTorch 2.5.1, and torchvision 0.20.1. An example Conda environment is shown below.
@@ -152,7 +156,7 @@ Adaptive-Patch-ioner/
 | File | Purpose |
 | --- | --- |
 | [`configs/baseline.yaml`](configs/baseline.yaml) | Runs the original Patch-ioner model. |
-| [`configs/adaptive.yaml`](configs/adaptive.yaml) | Defines the nine released methods and defaults to Balanced for single-box inference. |
+| [`configs/adaptive.yaml`](configs/adaptive.yaml) | Defines the released methods (including `dual_memory_quality` and `dual_memory_balanced`) and defaults to Balanced for single-box inference. |
 | [`configs/exploration.json`](configs/exploration.json) | Sets the seed, split paths, search budget, metrics, and candidate groups for the earlier study. |
 | [`configs/refinement.json`](configs/refinement.json) | Sets the refinement splits, seeds, metrics, timing budget, and bootstrap settings. |
 | [`configs/exploration_published_lock.json`](configs/exploration_published_lock.json) | Records the earlier test policies, including the fixed comparator used in refinement. |
@@ -167,7 +171,7 @@ Adaptive-Patch-ioner/
 | [`src/boundary_semantic.py`](src/boundary_semantic.py) | Pools patch features using target overlap, position, and semantic similarity. |
 | [`src/visual_features.py`](src/visual_features.py) | Runs image preprocessing and visual patch encoding and converts region signals into tensors. |
 | [`src/refinement_features.py`](src/refinement_features.py) | Maps full-image and crop coordinates to their feature grids and connects the inference presets to the pooling functions. |
-| [`src/region_inference.py`](src/region_inference.py) | Runs a released method for one box, queries DeCap memory, generates the caption, and measures latency and peak GPU allocation. |
+| [`src/region_inference.py`](src/region_inference.py) | Runs single-box and shared-image multi-box inference with dual-view memory fusion, zero-copy `inv_norms` projection, KV-cache decoding, and latency/VRAM timing. |
 | [`src/vg_metrics.py`](src/vg_metrics.py) | Tokenizes and scores paired predictions and references and writes metric tables. |
 
 ### Setup and everyday commands
@@ -209,6 +213,7 @@ Adaptive-Patch-ioner/
 | [`experiments/refinement_history.py`](experiments/refinement_history.py) | Analyzes historical predictions and estimates changes from fallback policies. |
 | [`experiments/refinement_report.py`](experiments/refinement_report.py) | Exports refinement rankings, paired intervals, and online quality–latency comparisons. |
 | [`experiments/export_results.py`](experiments/export_results.py) | Rebuilds the publication-format test and ablation CSVs from completed refinement runs. |
+| [`experiments/dual_memory_eval.py`](experiments/dual_memory_eval.py) | Reproduces the 5,000-region dual-view memory fusion test evaluation and interleaved timing/VRAM audit. |
 
 ### Results, figures, and documentation
 
@@ -216,8 +221,12 @@ Adaptive-Patch-ioner/
 | --- | --- |
 | [`results/main_results.csv`](results/main_results.csv) | Holds all nine test results, size-group scores, confidence intervals, and 96-region timings. |
 | [`results/ablation.csv`](results/ablation.csv) | Holds validation ablations with overall and size-group scores. |
+| [`results/dual_memory_results.csv`](results/dual_memory_results.csv) | Holds 5,000-region held-out test metrics and paired bootstrap intervals for dual-view memory fusion. |
+| [`results/dual_memory_timing.json`](results/dual_memory_timing.json) | Holds the 48-region interleaved single-box latency/VRAM/parity audit and 20-image multi-box throughput results. |
 | [`figures/quality_latency.svg`](figures/quality_latency.svg) | Plots the released test results against audited online latency. |
 | [`docs/method.md`](docs/method.md) | Describes the fusion method, frozen presets, data splits, and evaluation protocol. |
+| [`docs/crop_budget.md`](docs/crop_budget.md) | Documents equal-budget crop selection comparisons across three independent Visual Genome samples. |
+| [`docs/dual_memory_fusion.md`](docs/dual_memory_fusion.md) | Documents dual-view memory-space fusion, validation ablations, held-out test results, and acceleration benchmarks. |
 
 Setup and data preparation create `upstream/`, `assets/`, and `data/` locally. Experiment-generated predictions and caches are written under `results/`. User-selected single runs can write to `runs/`. These generated files are covered by `.gitignore`.
 

@@ -1,0 +1,76 @@
+{
+  "single_region_48_interleaved": {
+    "upstream_baseline": {
+      "mean_ms": 1036.8493041702702,
+      "median_ms": 769.3133000284433,
+      "vs_upstream_baseline_pct": 0.0,
+      "speedup_vs_upstream_baseline": 1.0,
+      "crop_rate_pct": 0.0,
+      "peak_allocated_mib": 4105.43115234375
+    },
+    "upstream_quality": {
+      "mean_ms": 1392.0626437441872,
+      "median_ms": 885.2473999722861,
+      "vs_upstream_baseline_pct": 34.258916714823215,
+      "speedup_vs_upstream_baseline": 0.7448294865391181,
+      "crop_rate_pct": 100.0,
+      "peak_allocated_mib": 4093.22509765625
+    },
+    "fast_baseline": {
+      "mean_ms": 998.6947541522871,
+      "median_ms": 1103.452399955131,
+      "vs_upstream_baseline_pct": -3.6798549089557375,
+      "speedup_vs_upstream_baseline": 1.038204416173558,
+      "crop_rate_pct": 0.0,
+      "peak_allocated_mib": 2400.7822265625
+    },
+    "fast_quality": {
+      "mean_ms": 1247.0637458294125,
+      "median_ms": 1310.451600002125,
+      "vs_upstream_baseline_pct": 20.274348530075414,
+      "speedup_vs_upstream_baseline": 0.8314324810081539,
+      "crop_rate_pct": 100.0,
+      "peak_allocated_mib": 2404.7724609375
+    },
+    "dual_memory_quality": {
+      "mean_ms": 1121.3569375080017,
+      "median_ms": 626.4852000167593,
+      "vs_upstream_baseline_pct": 8.150425813841666,
+      "speedup_vs_upstream_baseline": 0.9246380608073524,
+      "crop_rate_pct": 100.0,
+      "peak_allocated_mib": 2404.7724609375
+    },
+    "dual_memory_balanced": {
+      "mean_ms": 929.8194249931839,
+      "median_ms": 514.7082000039518,
+      "vs_upstream_baseline_pct": -10.322607031379171,
+      "speedup_vs_upstream_baseline": 1.1151082417727194,
+      "crop_rate_pct": 54.166666666666664,
+      "peak_allocated_mib": 2404.7724609375
+    }
+  },
+  "multi_region_20imgs": {
+    "batch_fast_baseline": {
+      "mean_ms_per_region": 66.53170765229994,
+      "peak_mib": 2451.3564453125,
+      "regions": 183,
+      "images": 20
+    },
+    "batch_dm_quality": {
+      "mean_ms_per_region": 485.37250928761426,
+      "peak_mib": 2819.88037109375,
+      "regions": 183,
+      "images": 20
+    },
+    "batch_dm_balanced": {
+      "mean_ms_per_region": 367.8548038253927,
+      "peak_mib": 2819.88037109375,
+      "regions": 183,
+      "images": 20
+    }
+  },
+  "parity": {
+    "baseline_pct": 100.0,
+    "quality_pct": 100.0
+  }
+}

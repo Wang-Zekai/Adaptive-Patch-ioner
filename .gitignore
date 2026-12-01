@@ -7,6 +7,8 @@
 !/results/crop_budget/
 !/results/main_results.csv
 !/results/ablation.csv
+!/results/dual_memory_results.csv
+!/results/dual_memory_timing.json
 
 # Environments, caches, and local secrets
 .conda/

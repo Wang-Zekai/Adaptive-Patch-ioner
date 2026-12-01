@@ -134,3 +134,48 @@ methods:
     gate:
       fixed_signal: area_fraction
       threshold: 0.1
+  dual_memory_quality:
+    id: dual_memory_quality
+    weight_rule: piecewise
+    size_signal: mixed_support
+    limits:
+    - 0.24
+    - 0.58
+    weights:
+    - 0.3
+    - 0.8
+    - 0.5
+    detail_scale: 1.2
+    detail_resolution: 518
+    detail_pool:
+      method: overlap_semantic
+    original_pool:
+      method: residual
+      residual: 0.25
+    memory_fusion: cosine_max
+    memory_gamma: 0.5
+    memory_tau: 0.01
+  dual_memory_balanced:
+    id: dual_memory_balanced
+    weight_rule: piecewise
+    size_signal: mixed_support
+    limits:
+    - 0.24
+    - 0.58
+    weights:
+    - 0.3
+    - 0.8
+    - 0.5
+    detail_scale: 1.2
+    detail_resolution: 518
+    detail_pool:
+      method: overlap_semantic
+    original_pool:
+      method: residual
+      residual: 0.25
+    memory_fusion: cosine_max
+    memory_gamma: 0.5
+    memory_tau: 0.01
+    gate:
+      fixed_signal: area_fraction
+      threshold: 0.07345
