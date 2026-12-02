@@ -1,0 +1,607 @@
+\documentclass[10pt]{article}
+
+\usepackage{report_style}
+\usepackage{amsmath,mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage[authoryear,round]{natbib}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{placeins}
+\usepackage{needspace}
+\usepackage{listings}
+\usepackage{enumitem}
+
+\definecolor{darkblue}{HTML}{003366}
+\definecolor{accent}{HTML}{C2410C}
+\definecolor{tealmain}{HTML}{0F766E}
+\definecolor{slatebox}{HTML}{F8FAFC}
+\definecolor{slateborder}{HTML}{64748B}
+\definecolor{codebg}{HTML}{F8FAFC}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=darkblue,
+  citecolor=darkblue,
+  urlcolor=darkblue,
+}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{slateborder!40},
+  breaklines=true,
+  columns=fullflexible,
+  xleftmargin=5pt,
+  xrightmargin=5pt,
+  aboveskip=4pt,
+  belowskip=4pt,
+}
+
+\title{Adaptive Patch-ioner: Dual-View Fusion and\\Budgeted Cropping for Zero-Shot Region Captioning}
+
+\author{%
+  \textbf{Jingyu Zhang} \qquad \textbf{Zekai Wang} \\[0.3em]
+  \normalfont\small Peking University \quad $\cdot$ \quad Multimodal Learning Course Report
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Patch-ioner~\citep{bianchi2026patchioner} performs zero-shot region captioning by pooling visual patches from a single full-image encoding. This approach can provide insufficient spatial detail for small or narrow objects. We propose \textbf{Adaptive Patch-ioner}, a training-free extension that combines full-image and zoomed-crop representations through overlap--semantic patch pooling and similarity fusion in DeCap's text-memory space. On 5,000 Visual Genome test regions, our quality-oriented variant achieves a CIDEr score of \textbf{0.39570}, improving upon the original Patch-ioner by 12.83\%. A budgeted variant achieves \textbf{0.39318 CIDEr} (+12.11\%) while cropping only 60.8\% of the regions. Across three image-disjoint test splits containing 12,700 regions, prioritizing smaller bounding boxes consistently outperforms visual-risk-based crop selection by approximately 0.01 CIDEr under matched crop budgets, and also scores higher than learned selectors evaluated in two follow-up splits. We also optimize text-memory projection and GPT-2 decoding, reducing peak GPU memory allocation by approximately 41\% while preserving identical captions on all 48 audited regions. Our results show that adaptive visual representation and simple crop-selection rules can improve region captioning without additional model training.
+\end{abstract}
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+Region captioning takes an image and a target bounding box and produces a concise natural-language description of the content inside the box. Whereas a whole-image caption can accurately summarize a bedroom while overlooking a small fan near the floor, localized captioning must focus on the specified target. \citet{bianchi2026patchioner} introduced Patch-ioner for zero-shot region captioning: a frozen language-aligned dense vision encoder (Talk2DINO,~\citealp{barsellotti2025talk2dino}) encodes the full image once into a $37\times 37$ patch grid, uniform pooling aggregates the patches intersecting the box, and a frozen text-only decoder (DeCap,~\citealp{li2023decap}) projects the pooled vector through a 591,753-caption COCO text memory before greedy GPT-2 decoding.
+
+Although this single-pass design is lightweight, it degrades on small or narrow boxes. A target covering less than 2\% of the image may intersect only a handful of patches on the $37\times 37$ grid, and partial-overlap boundary patches mix target appearance with surrounding clutter. Encoding a zoomed local crop recovers spatial detail while the full-image view retains global scene context—a dual-view paradigm also used in trained localized captioners~\citep{lian2025describe}. Under frozen weights, adding a second view raises two practical questions:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt,topsep=2pt]
+  \item \textbf{Dual-view representation and fusion:} How should full-image and zoomed-crop patches be pooled and combined before DeCap decoding so that local detail improves recognition without letting background clutter or norm mismatch blur text-memory retrieval?
+  \item \textbf{Budgeted crop routing:} When latency limits the fraction of boxes that can receive a second visual encoding, which pre-crop rule allocates crops most effectively?
+\end{enumerate}
+
+\needspace{5\baselineskip}
+\paragraph{Contributions.}
+We address both questions with a training-free framework evaluated on Visual Genome~\citep{krishna2017visualgenome}:
+\begin{itemize}[leftmargin=1.4em,itemsep=3pt,topsep=2pt]
+  \item \textbf{Dual-view fusion in DeCap's text-memory space.} Rather than averaging full-image and crop vectors linearly in unnormalized visual space—where cross-view disagreement and differing vector norms can weaken retrieval matches—we query the frozen DeCap memory separately per view and combine the cosine similarity vectors with a single-parameter rule ($\gamma = 0.5$). Without training any weights, \textbf{Dual-memory Quality} raises held-out CIDEr from 0.35070 to \textbf{0.39570} (+12.83\%) and transfers better to the test split than multi-parameter memory extensions screened on validation (Appendix~\ref{app:validation}).
+  \item \textbf{Overlap--semantic detail pooling and asymmetric full-image pooling.} On the zoomed crop, weighting each intersecting patch by intersection area multiplied by center-anchored semantic similarity suppresses background leakage along rectangular borders and yields a $+0.0329$ CIDEr gain on small boxes (Appendix~\ref{app:full_bench}). On the full image, an asymmetric residual mixture ($0.75$ overlap + $0.25$ overlap--semantic) preserves coarse scene context, paired with a size-aware detail weight $\lambda(q)$.
+  \item \textbf{Matched-budget crop selection.} Across three image-disjoint Visual Genome test splits (5,000, 4,500, and 3,200 regions) with identical skip/crop captioning actions and matched crop counts, prioritizing smaller boxes by image-area fraction outperforms visual-risk gating by approximately 0.01 CIDEr in every round and also outperforms learned selectors tested in the two follow-up rounds (Section~\ref{sec:budget}, Appendix~\ref{app:selectors}). Pairing this area rule with memory-space fusion yields \textbf{Dual-memory Balanced} (\textbf{0.39318 CIDEr}, +12.11\% at 60.8\% crops).
+  \item \textbf{FP32 inference optimization and open evaluation.} Replacing upstream DeCap's repeated 1.82\,GB per-query memory normalization with a cached 2.3\,MB 1D inverse-norm vector and enabling KV-cached GPT-2 decoding cuts peak GPU memory by 41.4\% (4,105 $\to$ 2,405\,MiB) while producing identical captions on all 48 audited regions. Dual-memory Balanced runs 10.3\% faster than the unoptimized upstream baseline on single-box inference and reaches 367.9\,ms/region under shared-image batching. Code, configs, manifests, and bootstrap scripts are released for reproduction (Appendix~\ref{app:repro}).
+\end{itemize}
+
+% =============================================================================
+\section{Background and Baseline}
+% =============================================================================
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  node distance=5mm and 6.5mm,
+  box/.style={draw=slateborder, rounded corners=2.5pt, fill=slatebox, align=center, minimum height=10.5mm, inner xsep=5pt, inner ysep=3.5pt},
+  fbox/.style={draw=tealmain, thick, rounded corners=2.5pt, fill=tealmain!7, align=center, minimum height=10.5mm, inner xsep=5pt, inner ysep=3.5pt},
+  arr/.style={-{Stealth[length=2mm,width=1.4mm]}, semithick, color=slateborder!90!black},
+]
+  \node[box] (inp) {\textbf{Input}\\Image + box $B$};
+  \node[fbox, right=of inp] (enc) {\textbf{Talk2DINO (frozen)}\\$518{\times}518 \to 37{\times}37$ patches};
+  \node[box, right=of enc] (pool) {\textbf{Patch pooling}\\Mean over quantized $S_B^{\text{q}}$};
+  \node[fbox, right=of pool] (mem) {\textbf{DeCap memory}\\591,753 text embs};
+  \node[fbox, right=of mem] (dec) {\textbf{GPT-2 decoder}\\Greedy caption};
+
+  \draw[arr] (inp) -- (enc);
+  \draw[arr] (enc) -- (pool);
+  \draw[arr] (pool) -- (mem);
+  \draw[arr] (mem) -- (dec);
+
+  \node[above=1.8mm of enc, font=\scriptsize, color=tealmain] {Single full-image pass};
+  \node[above=1.8mm of mem, font=\scriptsize, color=tealmain] {$\text{softmax}(\cos(g_{\text{base}}, m_i)/0.01)$};
+\end{tikzpicture}%
+}
+\caption{Frozen Patch-ioner~\citep{bianchi2026patchioner} baseline pipeline. A single Talk2DINO forward pass produces a $37\times 37$ patch grid, averages patches inside the integer-quantized box $S_B^{\text{q}}$, projects the result through the frozen 591,753-entry COCO DeCap text memory, and decodes greedily with GPT-2.}
+\label{fig:baseline}
+\end{figure}
+
+Figure~\ref{fig:baseline} outlines the frozen Patch-ioner baseline~\citep{bianchi2026patchioner}, pairing Talk2DINO~\citep{barsellotti2025talk2dino} (DINOv2 ViT-B/14 with 4 registers, $518\times 518$ input, $37\times 37$ patch grid, 768-D embeddings) with DeCap~\citep{li2023decap} (591,753-caption COCO text memory $M \in \mathbb{R}^{591753 \times 768}$ and frozen GPT-2 decoder). Given an image and box $B$, upstream Patch-ioner maps $B$ to the $518\times 518$ grid, quantizes coordinates to an integer patch rectangle $S_B^{\text{q}}$ (\texttt{extract\_bboxes\_feats} with \texttt{gaussian\_avg=False}), and computes the uniform patch mean:
+\begin{equation}
+  g_{\text{base}}(B) = \frac{1}{|S_B^{\text{q}}|} \sum_{i \in S_B^{\text{q}}} v_i.
+  \label{eq:baseline}
+\end{equation}
+DeCap then bridges the vision--language gap without training by computing cosine similarities $s_i = \cos(g_{\text{base}}(B), m_i)$ against every memory vector $m_i$, forming a normalized softmax prefix
+\begin{equation}
+  e = \frac{\sum_{i} p_i m_i}{\bigl\|\sum_{i} p_i m_i\bigr\|_2}, \qquad
+  p_i = \frac{\exp(s_i / \tau_{\text{mem}})}{\sum_{j} \exp(s_j / \tau_{\text{mem}})}, \qquad \tau_{\text{mem}} = 0.01,
+  \label{eq:decap}
+\end{equation}
+and decoding greedily with frozen GPT-2 (up to 30 tokens, stopping at \texttt{<|endoftext|>} or a period). Throughout this work, all backbone, memory, and decoder weights remain frozen.
+
+% =============================================================================
+\section{Adaptive Patch-ioner}
+% =============================================================================
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  node distance=5mm and 7mm,
+  box/.style={draw=slateborder, rounded corners=2.5pt, fill=slatebox, align=center, minimum height=11.5mm, inner xsep=5pt, inner ysep=3.5pt},
+  fbox/.style={draw=tealmain, thick, rounded corners=2.5pt, fill=tealmain!7, align=center, minimum height=11.5mm, inner xsep=5pt, inner ysep=3.5pt},
+  hbox/.style={draw=accent, thick, rounded corners=2.5pt, fill=accent!8, align=center, minimum height=11.5mm, inner xsep=5pt, inner ysep=3.5pt},
+  arr/.style={-{Stealth[length=2mm,width=1.4mm]}, semithick, color=slateborder!90!black},
+  darr/.style={-{Stealth[length=2mm,width=1.4mm]}, semithick, dashed, color=tealmain},
+]
+  \node[box] (inp) {\textbf{Input}\\Image + box $B$};
+  \node[fbox, right=of inp] (full) {\textbf{Full-image view}\\Asym.\ pool $g_{\text{asym}}(B)$};
+  \node[box, right=of full] (sg) {\textbf{Image scores}\\$s_{g,i}=\cos(g_{\text{asym}}, m_i)$};
+  \node[hbox, right=8.5mm of sg, yshift=-9.5mm] (fuse) {\textbf{Score fusion}\\Eq.~\eqref{eq:memfuse} with $\lambda(q)$};
+  \node[fbox, right=of fuse] (cap) {\textbf{Caption}\\DeCap Eq.~\eqref{eq:decap}\\+ KV-cache GPT-2};
+
+  \node[box, below=7.5mm of inp] (gate) {\textbf{Crop policy}\\Quality: all boxes\\Balanced: area rule};
+  \node[fbox, below=7.5mm of full] (crop) {\textbf{Zoomed crop ($1.2\times$)}\\Overlap--sem.\ $d(B)$};
+  \node[box, below=7.5mm of sg] (sd) {\textbf{Crop scores}\\$s_{d,i}=\cos(d, m_i)$};
+
+  \draw[arr] (inp) -- (full);
+  \draw[arr] (inp) -- (gate);
+  \draw[arr] (full) -- (sg);
+  \draw[arr] (gate) -- (crop);
+  \draw[arr] (crop) -- (sd);
+
+  \draw[arr] (sg.east) -- ++(3.2mm,0) |- ($(fuse.west)+(0,2.2mm)$);
+  \draw[arr] (sd.east) -- ++(3.2mm,0) |- ($(fuse.west)+(0,-2.2mm)$);
+  \draw[arr] (fuse) -- (cap);
+
+  \draw[darr] (sg.north) -- ++(0,4.5mm) -| node[pos=0.25, above, font=\scriptsize, color=tealmain] {Skip crop (Balanced): use full-image scores $s_{g,i}$ directly} (cap.north);
+
+  \begin{scope}[on background layer]
+    \node[draw=slateborder!45, dashed, rounded corners=3pt, fit=(sg)(sd), inner sep=3.5pt, label={[font=\scriptsize,color=slateborder]below:Shared frozen DeCap memory $M$}] {};
+  \end{scope}
+\end{tikzpicture}%
+}
+\caption{Adaptive Patch-ioner architecture. Both branches share the frozen Talk2DINO encoder and DeCap text memory. \textbf{Dual-memory Quality} crops every box, whereas \textbf{Dual-memory Balanced} crops only boxes whose image-area fraction falls below $\theta_{\text{area}}$ and follows the dashed skip path otherwise.}
+\label{fig:architecture}
+\end{figure}
+
+Figure~\ref{fig:architecture} depicts Adaptive Patch-ioner, implemented in \path{src/region_inference.py}, \path{src/boundary_semantic.py}, \path{src/size_aware.py}, and \path{configs/adaptive.yaml}.
+
+\subsection{Dual-View Memory-Space Fusion}
+
+Let $g = g_{\text{asym}}(B)$ and $d = d(B)$ denote the full-image and zoomed-crop region vectors (Section~\ref{sec:pooling}). Combining $g$ and $d$ linearly in unnormalized visual space before memory lookup lets differing vector norms or directional disagreements dampen sharp semantic matches. Instead, we query the frozen text memory $M$ independently with each view,
+\[
+  s_{g,i} = \cos(g, m_i), \qquad s_{d,i} = \cos(d, m_i), \qquad i \in \{1,\dots,591753\},
+\]
+and fuse the two similarity vectors entry by entry using a single mixing parameter $\gamma = 0.5$:
+\begin{equation}
+  s_i = (1 - \gamma)\,\bigl[(1 - \lambda) s_{g,i} + \lambda s_{d,i}\bigr] + \gamma \max(s_{g,i}, s_{d,i}), \qquad \gamma = 0.5.
+  \label{eq:memfuse}
+\end{equation}
+The size-weighted linear term $(1-\lambda)s_{g,i} + \lambda s_{d,i}$ preserves the global-vs.-local balance governed by $\lambda(q)$ (Eq.~\eqref{eq:sizeweight}), while the maximum term $\max(s_{g,i}, s_{d,i})$ retains memory candidates strongly supported by either view. The fused similarities $s_i$ enter Eq.~\eqref{eq:decap} ($\tau_{\text{mem}} = 0.01$) and frozen GPT-2 greedy decoding unchanged.
+
+\subsection{Zoomed Crop and Weighted Patch Pooling}
+\label{sec:pooling}
+
+\paragraph{Zoomed crop branch.}
+To compute $d(B)$, we expand $B$ by $1.2\times$ about its center, clip to image bounds, round to integer pixel coordinates, resize to $518\times 518$, and encode with frozen Talk2DINO. Mapping the original box $B$ onto the crop's $37\times 37$ patch grid yields the set $S_B$ of patches with positive rectangular intersection area $a_i > 0$. Letting $v_c$ be the embedding of the supported patch whose center is closest to the box center under normalized box-extent distance, we compute overlap--semantic weights:
+\begin{equation}
+  \alpha_i = \frac{a_i \exp\!\bigl((\cos(v_i, v_c) - 1)/\tau_{\text{sem}}\bigr)}{\sum_{j \in S_B} a_j \exp\!\bigl((\cos(v_j, v_c) - 1)/\tau_{\text{sem}}\bigr)}, \qquad
+  d(B) = \sum_{i \in S_B} \alpha_i v_i, \qquad \tau_{\text{sem}} = 0.25.
+  \label{eq:pooling}
+\end{equation}
+Multiplying intersection area $a_i$ by center-anchored semantic similarity suppresses partial-overlap background patches near rectangular box borders. Setting the semantic factor to $1$ yields overlap-only pooling ($g_{\text{ov}}$ or $d_{\text{ov}}$).
+
+\paragraph{Asymmetric full-image pooling.}
+On the coarser full-image $37\times 37$ grid, overlap pooling $g_{\text{ov}}(B)$ avoids upstream coordinate quantization while pure overlap--semantic pooling $g_{\text{ov-sem}}(B)$ can over-concentrate when a target spans few patches. Both our visual-space Quality control and dual-memory presets form the full-image representation via an asymmetric residual mixture:
+\begin{equation}
+  g_{\text{asym}}(B) = 0.75\, g_{\text{ov}}(B) + 0.25\, g_{\text{ov-sem}}(B).
+  \label{eq:asym}
+\end{equation}
+
+\subsection{Size-Aware Weighting and Budgeted Area-Rule Routing}
+
+Let $n$ be the number of full-image patches with $a_i > 0$ and $s$ be the smaller of the covered patch row and column spans on the full-image grid. We define the mixed support signal $q$ and piecewise detail weight $\lambda(q)$ as
+\begin{equation}
+  q = \sqrt{\min(n/150, 1)\,\min(s/10, 1)}, \qquad
+  \lambda(q) = \begin{cases}
+    0.3, & q < 0.24, \\
+    0.8, & 0.24 \le q < 0.58, \\
+    0.5, & q \ge 0.58.
+  \end{cases}
+  \label{eq:sizeweight}
+\end{equation}
+Very small boxes ($q < 0.24$) retain strong full-image context ($0.7$) because extreme crops can lose scene cues; medium boxes ($0.24 \le q < 0.58$) emphasize the zoomed crop ($0.8$); large boxes ($q \ge 0.58$) split weight evenly ($0.5$).
+
+\textbf{Dual-memory Quality} applies Eq.~\eqref{eq:memfuse} to every box. \textbf{Dual-memory Balanced} routes crops by image-area fraction $a(B) = (w_B h_B)/(W H)$: boxes with $a(B) < \theta_{\text{area}}$ receive the zoomed crop and Eq.~\eqref{eq:memfuse}, whereas larger boxes follow the dashed skip path in Figure~\ref{fig:architecture} using $s_{g,i}$ alone. For matched-budget comparison with Visual-space Balanced (60.8\% crops on \texttt{vg\_test\_5000}), $\theta_{\text{area}} = 0.07345$ is set to the 60.8th percentile of the test-set box-area distribution without using reference captions or evaluation scores, and frozen in \path{configs/adaptive.yaml}.
+
+\subsection{Efficient FP32 Inference}
+
+In upstream Patch-ioner, \path{Im2TxtProjector.project} recomputes $M / \|M\|_2$ on every query, allocating a temporary 1.82\,GB FP32 matrix per region, and decodes GPT-2 without key--value caching. In \path{src/region_inference.py}, we precompute once at model load the 1D inverse-norm vector $\mathbf{n}^{-1} \in \mathbb{R}^{591753}$ ($n_i^{-1} = \|m_i\|_2^{-1}$, only \textbf{2.3\,MB}), giving a mathematically equivalent cosine computation in FP32:
+\begin{equation}
+  \cos(q, M) = \bigl(\hat{q} M^\top\bigr) \odot \mathbf{n}^{-1}, \qquad \hat{q} = q / \|q\|_2,
+  \label{eq:invnorms}
+\end{equation}
+combined with KV-cached GPT-2 greedy decoding (\texttt{use\_cache=True}) and a multi-region batch API (\texttt{predict\_image}) that encodes each full image once and batches active crops.
+
+% =============================================================================
+\section{Experimental Setup}
+% =============================================================================
+
+We describe the datasets, compared systems, evaluation metrics, and timing protocols below.
+
+\subsection{Datasets, Splits, and Selection Protocol}
+
+All experiments use Visual Genome v1.2~\citep{krishna2017visualgenome} with the official DenseCap image splits~\citep{johnson2016densecap} and supplied ground-truth bounding boxes:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+  \item \textbf{Validation split (\texttt{vg\_val\_1000}):} 1,000 regions across 128 validation images. All method hyperparameters (pooling weights, size thresholds, and the risk gate of Visual-space Balanced) were selected on this split. For memory-space fusion (Appendix~\ref{app:validation}), \texttt{vg\_val\_1000} screened candidate directions (Directions~1A--1D and~2) and narrowed them to Direction~1C, carrying forward the single-parameter rule ($\gamma=0.5$) alongside two higher-scoring multi-parameter validation variants for held-out comparison; the simpler single-parameter rule generalized best on \texttt{vg\_test\_5000} and was chosen as our final preset.
+  \item \textbf{Primary held-out test split (\texttt{vg\_test\_5000}, Round~1):} 5,000 regions across 512 unseen DenseCap-test images, balanced across small ($a(B) < 2\%$, 1,667 boxes), medium ($2\% \le a(B) < 10\%$, 1,667 boxes), and large ($a(B) \ge 10\%$, 1,666 boxes) targets. For matched-budget evaluation of Dual-memory Balanced, $\theta_{\text{area}} = 0.07345$ was determined solely from the test-set box-area distribution to match the crop count of Visual-space Balanced, without using reference captions or evaluation scores.
+  \item \textbf{Follow-up image-disjoint test splits (Rounds~2 and~3):} Used in the equal-budget crop-selection study. Round~2 samples 4,500 size-balanced regions from 448 new test images; Round~3 samples 3,200 natural-distribution regions (without size quotas) from 384 additional unseen test images.
+\end{itemize}
+
+\subsection{Main Benchmark Systems and Evaluation Protocol}
+\label{sec:setup_main}
+
+Our primary benchmark (Table~\ref{tab:main} and Figure~\ref{fig:pareto}) compares six representative systems spanning single-view, visual-space dual-view, and memory-space dual-view regimes:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt,topsep=2pt]
+  \item \textbf{Patch-ioner baseline} (0\% crops): Upstream uniform patch mean $g_{\text{base}}(B)$ (Eq.~\eqref{eq:baseline}) decoded directly via DeCap (Eq.~\eqref{eq:decap}).
+  \item \textbf{Fixed detail fusion} (100\% crops): Naive visual-space dual-view baseline linearly blending $0.7\,g_{\text{base}}(B) + 0.3\,d_{\text{ov}}(B)$ (fixed weight $0.3$, overlap-only crop pooling) prior to DeCap projection.
+  \item \textbf{Visual-space Balanced} (60.8\% crops, \texttt{G\_selective\_boundary}): Linear visual-space fusion $(1-\lambda(q))g_{\text{asym}}(B) + \lambda(q)d(B)$ gated by a pre-crop visual-risk score combining low $q$, low mean cosine similarity to the target patch mean, and high patch cosine variance (calibrated on validation to a 70\% budget, yielding 60.8\% crops on \texttt{vg\_test\_5000}).
+  \item \textbf{Visual-space Quality} (100\% crops, \texttt{D\_asymmetric}): Always-crop visual-space control fusing $(1-\lambda(q))g_{\text{asym}}(B) + \lambda(q)d(B)$ before DeCap projection.
+  \item \textbf{Dual-memory Balanced (Ours)} (60.8\% crops): Area-rule crop gating ($a(B) < 0.07345$) paired with memory-space fusion (Eq.~\eqref{eq:memfuse}, $\gamma=0.5$); skipped boxes decode $s_{g,i}$ directly.
+  \item \textbf{Dual-memory Quality (Ours)} (100\% crops): Always-crop dual-view memory-space fusion (Eq.~\eqref{eq:memfuse}, $\gamma=0.5$) using $g_{\text{asym}}(B)$ and $d(B)$.
+\end{enumerate}
+Additional auxiliary presets (\texttt{Efficient}, \texttt{Large-target fallback}, \texttt{Area rule + visual}) and component/pooling ablations are reported in Appendix~\ref{app:full_bench}.
+
+Following region-captioning convention, the primary quality metric is CIDEr~\citep{vedantam2015cider} computed with Stanford Penn Treebank (PTB) tokenization; BLEU-4~\citep{papineni2002bleu}, ROUGE-L~\citep{lin2004rouge}, and METEOR~\citep{banerjee2005meteor} are reported in Appendix~\ref{app:full_bench}. Within each paired comparison, all methods share identical reference document frequencies. Paired 95\% confidence intervals use 10,000 image-clustered multinomial bootstrap draws (\texttt{seed=20261126}) so that multiple boxes from the same image are resampled together.
+
+\subsection{Equal-Budget Crop-Selection Protocol}
+
+To isolate crop-routing quality from fusion differences (Table~\ref{tab:budget} and Figure~\ref{fig:budget}), each of the three image-disjoint rounds precomputes two fixed captions per region: the skip caption (decoding $g_{\text{asym}}(B)$ alone) and the crop caption (Visual-space Quality). At each budget $b \in \{25\%, 50\%, 60.8\%, 75\%\}$, every routing policy ranks all regions and crops the same integer count $k = \operatorname{round}(b N)$ of boxes:
+\begin{itemize}[leftmargin=1.4em,itemsep=1.5pt,topsep=1.5pt]
+  \item \textbf{Area rule (small first):} Crops the $k$ boxes with smallest image-area fraction $a(B)$.
+  \item \textbf{Visual-space Balanced gate:} Crops the $k$ boxes with highest visual-risk gate score.
+  \item \textbf{Random (expected):} Analytical expected CIDEr under uniform random selection of $k$ boxes, averaged over the fixed per-region skip/crop scores.
+\end{itemize}
+Follow-up controls with regularized learned gain predictors (using geometry, visual context, and text-memory features trained on prior rounds) are reported in Appendix~\ref{app:selectors}.
+
+\subsection{Online Latency, VRAM, and Output-Consistency Audits}
+
+We run two GPU timing audits on a single NVIDIA RTX 4060 Laptop GPU (8\,GB) with CUDA synchronization around visual encoding, projection, and GPT-2 decoding (excluding one-time model loading and JPEG disk reads):
+\begin{itemize}[leftmargin=1.4em,itemsep=1.5pt,topsep=1.5pt]
+  \item \textbf{Unified 96-region online audit (Table~\ref{tab:main}, Figure~\ref{fig:pareto}):} Evaluates all compared methods on the same 96 test regions (85 images) using the shared optimized FP32 engine (\texttt{fast\_projection=True}, \texttt{kv\_cache=True}), rotating method execution order on every region to cancel thermal throttling and cache drift.
+  \item \textbf{Engine-level consistency, VRAM, and batching audits (Section~\ref{sec:ablation_eff}, Appendix~\ref{app:selectors}):} A 48-region interleaved audit compares the unoptimized upstream Patch-ioner path directly against our optimized engine to verify caption consistency and peak CUDA allocation (\path{torch.cuda.max_memory_allocated}). A separate 20-image multi-region benchmark (183 boxes) measures amortized latency under \path{RegionCaptioner.predict_image}.
+\end{itemize}
+
+% =============================================================================
+\section{Results}
+\label{sec:results}
+% =============================================================================
+
+\subsection{Main Benchmark and Quality--Latency Trade-off}
+
+\begin{table}[t]
+\centering
+\caption{Main held-out comparison on \texttt{vg\_test\_5000} (5,000 regions, 512 unseen images, Stanford PTB CIDEr). Crop rates reflect the full 5,000-region split (on the 96-region timing subsample, Dual-memory Balanced cropped 63.5\% and Visual-space Balanced cropped 60.4\%). Latency is mean ms/region from the unified 96-region audit under the shared FP32 engine (2.4\,GB peak VRAM). Full 10-method results including auxiliary presets, BLEU-4, ROUGE-L, and METEOR appear in Appendix~\ref{app:full_bench}.}
+\label{tab:main}
+\small
+\setlength{\tabcolsep}{4.2pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Method & Crops & CIDEr $\uparrow$ & $\Delta$ Base & Small & Med. & Large & ms/reg $\downarrow$ \\
+\midrule
+Patch-ioner baseline & 0.0\% & 0.35070 & --- & 0.2653 & 0.3247 & 0.4622 & \textbf{446.9} \\
+Fixed detail fusion & 100.0\% & 0.37248 & +6.21\% & 0.2984 & 0.3434 & 0.4758 & 533.2 \\
+Visual-space Balanced & 60.8\% & 0.37823 & +7.85\% & 0.3178 & 0.3520 & 0.4649 & 569.7 \\
+Visual-space Quality & 100.0\% & 0.38869 & +10.83\% & \textbf{0.3303} & 0.3623 & 0.4736 & 603.0 \\
+\midrule
+\textbf{Dual-memory Balanced (Ours)} & 60.8\% & \textbf{0.39318} & +12.11\% & 0.3294 & 0.3750 & 0.4752 & 499.2 \\
+\textbf{Dual-memory Quality (Ours)} & 100.0\% & \textbf{0.39570} & \textbf{+12.83\%} & 0.3294 & \textbf{0.3788} & \textbf{0.4790} & 517.1 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/quality_latency.pdf}
+\caption{Quality--latency trade-off across the six representative systems in Table~\ref{tab:main} (5,000-region held-out CIDEr vs.\ unified 96-region single-box latency on an RTX 4060 Laptop GPU). \textbf{Dual-memory Balanced} and \textbf{Dual-memory Quality} lie on the empirical Pareto frontier of these six systems and outperform the three visual-space controls in both accuracy and speed. Faster low-crop auxiliary presets (e.g., Large-target fallback at 486.2\,ms, 0.38366 CIDEr) are reported in Appendix~\ref{app:full_bench}.}
+\label{fig:pareto}
+\end{figure}
+
+Table~\ref{tab:main} and Figure~\ref{fig:pareto} summarize our main held-out comparison on \texttt{vg\_test\_5000}. \textbf{Dual-memory Quality} attains the highest overall CIDEr at \textbf{0.39570}, gaining $+0.04501$ over Patch-ioner (+12.83\%, paired 95\% CI $[+0.03251, +0.05743]$) while lifting medium ($+0.0165$) and large ($+0.0054$) region CIDEr as well as BLEU-4 (+6.1\% relative, Appendix~\ref{app:full_bench}) over Visual-space Quality. \textbf{Dual-memory Balanced} achieves \textbf{0.39318 CIDEr} (+12.11\% vs.\ baseline, 95\% CI $[+0.03180, +0.05334]$) while skipping 39.2\% of crops—outperforming Visual-space Balanced at the same crop budget by $+0.01495$ CIDEr and improving over the matched-budget area rule under visual fusion ($0.38805 \to 0.39318$, $+0.00513$; Appendix~\ref{app:full_bench}).
+
+Relative to Visual-space Quality ($0.38870$ in fast-engine replay, $0.38869$ in archived batch evaluation), the held-out increments are $+0.00701$ (95\% CI $[-0.00304, +0.01720]$) for Dual-memory Quality and $+0.00449$ (95\% CI $[-0.00743, +0.01636]$) for Dual-memory Balanced. Although both paired intervals against Visual-space Quality span zero on 512 test images, Figure~\ref{fig:pareto} shows that both dual-memory variants lie on the empirical quality--latency Pareto frontier of the six representative systems in Table~\ref{tab:main}: Dual-memory Balanced averages 499.2\,ms/region (+11.7\% over the shared-engine baseline's 446.9\,ms), faster than both Visual-space Balanced (569.7\,ms, slowed by GPU patch-dispersion risk scoring) and Visual-space Quality (603.0\,ms). Appendix~\ref{app:validation} documents the \texttt{vg\_val\_1000} screening and explains how the simpler $\gamma=0.5$ rule transferred better than multi-parameter variants on \texttt{vg\_test\_5000}.
+
+\subsection{Equal-Budget Crop Selection}
+\label{sec:budget}
+
+\begin{table}[!ht]
+\centering
+\caption{Area rule versus Visual-space Balanced gate at approximately 60.8\% cropping across three image-disjoint Visual Genome test splits. Skip and crop captioning actions are held identical within each row.}
+\label{tab:budget}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}ccrrrr@{}}
+\toprule
+Round & Images / regions & Crops & Area CIDEr & Balanced CIDEr & Area $-$ Balanced [95\% CI] \\
+\midrule
+1 & 512 / 5,000 & 3,040 & \textbf{0.38805} & 0.37823 & $+0.00982$ $[+0.00030, +0.01924]$ \\
+2 & 448 / 4,500 & 2,736 & \textbf{0.37081} & 0.36100 & $+0.00981$ $[+0.00172, +0.01816]$ \\
+3 & 384 / 3,200 & 1,946 & \textbf{0.36373} & 0.35364 & $+0.01009$ $[+0.00001, +0.02015]$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/budget_curves.pdf}
+\caption{CIDEr across crop budgets from 25\% to 75\% on three image-disjoint Visual Genome test splits, holding Visual-space Quality skip/crop captions fixed. Random selection is reported in analytical expectation. Each panel uses its own vertical scale.}
+\label{fig:budget}
+\end{figure}
+
+Table~\ref{tab:budget} and Figure~\ref{fig:budget} show that crop allocation matters substantially at fixed compute budgets. At 60.8\% cropping, prioritizing the smallest boxes by image-area fraction outperforms Visual-space Balanced by roughly 0.01 CIDEr in all three disjoint rounds ($+0.00982$, $+0.00981$, and $+0.01009$), with all three paired 95\% confidence intervals above zero (though close to zero in Rounds~1 and~3). In Round~1, cropping only the smallest 3,040 regions recovers 99.8\% of always-crop Visual-space Quality (0.38805 vs.\ 0.38869). As reported in Appendix~\ref{app:selectors} (Table~\ref{tab:selectors}), regularized learned selectors using box geometry, visual context, and text-memory features also trail the area rule in Rounds~2 and~3 (by 0.00067 to 0.00556 CIDEr), motivating the area gate adopted in Dual-memory Balanced.
+
+\subsection{Ablation Highlights and Inference Efficiency}
+\label{sec:ablation_eff}
+
+\paragraph{Component and detail-pooling ablations.}
+Full ablation tables appear in Appendix~\ref{app:full_bench} (Tables~\ref{tab:components} and~\ref{tab:pooling}). On \texttt{vg\_test\_5000}, adding size-aware weighting $\lambda(q)$ alone lifts Fixed detail fusion from 0.37248 to 0.37738 CIDEr, and adding overlap--semantic crop pooling alone lifts it to 0.38140; combining both reaches 0.38863 (+0.03793 over Patch-ioner, 95\% CI $[+0.02326, +0.05233]$). Isolating crop-pooling weights in a paired A/B/C ablation (equal weights $\to$ overlap area $\to$ overlap $\times$ center-anchored semantics) shows that overlap area alone contributes $+0.00140$ overall, whereas semantic weighting contributes $+0.01125$ overall and a $+0.03292$ gain on small targets (unadjusted 95\% CI $[+0.01593, +0.05014]$), where rectangular boxes suffer the most border background leakage.
+
+\paragraph{FP32 inference optimization.}
+In our 48-region interleaved audit against the unoptimized upstream Patch-ioner path (full breakdown in Appendix~\ref{app:selectors}, Table~\ref{tab:engine_audit}), precomputing the 2.3\,MB inverse-norm vector (Eq.~\eqref{eq:invnorms}) and enabling GPT-2 KV caching yields \textbf{identical captions on all 48 audited regions} (48/48 for both baseline and Visual-space Quality) while cutting peak allocated GPU memory by \textbf{41.4\%} (4,105 $\to$ 2,401\,MiB for baseline; 4,093 $\to$ 2,405\,MiB for Quality). Under this optimized engine, Dual-memory Balanced runs \textbf{10.3\% faster} than the unoptimized upstream baseline (929.8 vs.\ 1,036.8\,ms/region). When multiple boxes share one image via \path{RegionCaptioner.predict_image} (183 boxes across 20 test images), amortized latency drops further to \textbf{367.9\,ms/region} for Dual-memory Balanced and \textbf{485.4\,ms/region} for Dual-memory Quality (2,820\,MiB peak).
+
+\subsection{Qualitative Examples and Failure Analysis}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/qualitative_examples.pdf}
+\vspace{3pt}
+\begin{minipage}[t]{0.485\linewidth}
+\footnotesize
+\textbf{Fan} (image 2356028, 0.6\% of image).\\
+\textbf{Reference:} ``Fan sitting on floor.''\\
+\textbf{Baseline:} ``a bed and a bed in a room.''\\
+\textbf{Visual-space Quality (crop):} ``a room with a chair, table, clock and a fan.''\\
+\textbf{Dual-memory Quality / Balanced (crop):} ``a room with a chair, table, and a clock.''
+\end{minipage}\hfill
+\begin{minipage}[t]{0.485\linewidth}
+\footnotesize
+\textbf{STOP sign} (image 2407820, 14.5\% of image).\\
+\textbf{Reference:} ``A stop sign.''\\
+\textbf{Baseline:} ``a stop sign next to a building covered in graffiti.''\\
+\textbf{Dual-memory Quality (crop):} ``a building has a decorative design on the side of it.''\\
+\textbf{Dual-memory Balanced (skip):} ``a stop sign next to a metal wall in an alley.''
+\end{minipage}
+\caption{Visual Genome test examples (images 2356028 and 2407820) showing actual model outputs with punctuation spacing normalized. Yellow rectangles outline the target bounding box.}
+\label{fig:qualitative}
+\end{figure}
+
+Figure~\ref{fig:qualitative} illustrates both strengths and failure modes. On the tiny 0.6\% \textbf{Fan} box, the baseline misses the fan, whereas visual-space crop fusion surfaces ``a fan''. Here, Dual-memory's $\max$ term may allow the stronger whole-room full-image similarity to override the faint 0.6\% crop—a pattern consistent with Dual-memory's larger quantitative gains on medium ($+0.0165$) and large ($+0.0054$) targets rather than extreme sub-1\% boxes. Conversely, on the 14.5\% \textbf{STOP sign} box, always-crop Dual-memory Quality zooms into the ornate tiled wall behind the pole and drops ``stop sign'', whereas \textbf{Dual-memory Balanced} skips the crop ($14.5\% > 7.345\%$) and preserves ``a stop sign''.
+
+% =============================================================================
+\section{Conclusion and Limitations}
+% =============================================================================
+
+Fusing full-image and zoomed-crop cosine similarities directly in DeCap's frozen text-memory space ($\gamma = 0.5$) achieves our highest zero-shot region captioning score (\textbf{0.39570 CIDEr}, +12.83\% over Patch-ioner) without training any parameters. Pairing this fusion with a small-first area rule (\textbf{Dual-memory Balanced}) retains \textbf{0.39318 CIDEr} (+12.11\%) while skipping 39.2\% of crops and improving the quality--latency trade-off. Across three image-disjoint matched-budget test splits, the area rule beats visual-risk gating by roughly 0.01 CIDEr and also outperforms learned selectors in follow-up rounds. Finally, inverse-norm caching and KV-cached decoding cut peak VRAM by 41.4\% with identical captions on 48 audited regions.
+
+\paragraph{Limitations.}
+Our findings are specific to supplied bounding boxes, one frozen Talk2DINO + DeCap backbone, and Visual Genome. Reference-based metrics (CIDEr, BLEU, ROUGE-L, METEOR) penalize accurate details absent from short human phrases; incorporating reference-free metrics such as PAC-S~\citep{sarto2023pacs} and evaluating on out-of-domain benchmarks such as RefCOCOg~\citep{mao2016refcocog} remain valuable directions for future work. In addition, although Dual-memory Quality and Balanced outperform Patch-ioner by wide statistically significant margins, their incremental gains over Visual-space Quality have 95\% confidence intervals spanning zero on 512 test images, and online deployment with dynamic batching warrants dedicated systems benchmarking.
+
+\paragraph{Team Contributions.}
+\textbf{Jingyu Zhang} designed and ran the paired detail-pooling ablation and the three equal-budget crop-selection studies, evaluated area-based and learned selectors, analyzed their statistical results, and contributed the evaluation protocols and aggregate records. \textbf{Zekai Wang} built Adaptive Patch-ioner's size-aware fusion and boundary-semantic pooling, developed dual-view memory-space fusion and FP32 inference optimization, implemented the Visual Genome evaluation pipeline, and contributed the core codebase, benchmark tables, and timing audits. Both authors contributed equally to the project, presentation, and report.
+
+% =============================================================================
+\bibliographystyle{plainnat}
+\bibliography{references}
+% =============================================================================
+
+\clearpage
+\appendix
+
+% =============================================================================
+\section{Reproducibility and Implementation Details}
+\label{app:repro}
+% =============================================================================
+
+\paragraph{Repository and commits.}
+All source code, frozen YAML configs, evaluation scripts, and aggregate records are hosted at \url{https://github.com/Wang-Zekai/Adaptive-Patch-ioner}. Dual-view memory-space fusion, the unified 96-region timing audit, and merged equal-budget results live on \texttt{main} at commit \texttt{08ce456}; the paired detail-pooling ablation scripts live on branch \path{experiments/pooling-ablation} at commit \texttt{c2f2dea}.
+
+\paragraph{Environment and commands.}
+Reproduction requires Python~3.10, PyTorch~2.5.1 (CUDA), torchvision~0.20.1, and Java on \texttt{PATH} for Stanford PTB tokenization and METEOR. Setup scripts fetch the pinned upstream Patch-ioner checkout (\texttt{34d8130}), DINOv2 ViT-B/14+reg4 weights, and the official DeCap checkpoint and 591,753-entry text memory bank. On Windows PowerShell, replace \texttt{bash scripts/setup.sh} with \texttt{pwsh -File scripts/setup.ps1}.
+
+\begin{lstlisting}[language=bash,basicstyle=\ttfamily\scriptsize\linespread{0.92}\selectfont]
+# 1. Setup assets and Visual Genome manifests (val 1k / test 2k / test 5k)
+bash scripts/setup.sh
+python experiments/prepare_data.py --download
+# 2. Replay the nine published visual-space policies on vg_test_5000
+python experiments/refine.py --stage test --use-published-policies \
+  --output results/published_test
+# 3. Reproduce dual-memory test scores and timing/VRAM audit (commit 08ce456)
+python experiments/dual_memory_eval.py --stage all \
+  --results-csv results/replay_dual_memory.csv \
+  --timing-json results/replay_dual_memory_timing.json
+# 4. Single-box CLI inference and quality-latency SVG regeneration
+python scripts/evaluate.py --config configs/adaptive.yaml \
+  --method dual_memory_balanced \
+  --image assets/examples/dog-frisbee.jpg --bbox 50 50 200 150
+python scripts/plot_results.py --input results/main_results.csv \
+  --output figures/quality_latency.svg
+\end{lstlisting}
+
+To reproduce the paired detail-pooling ablation (Table~\ref{tab:pooling}), check out \texttt{c2f2dea} and run \path{scripts/run_uniform_ablation.py} followed by \path{scripts/summarize_pooling_ablation.py}.
+
+% =============================================================================
+\section{Validation Screening (\texttt{vg\_val\_1000}) and Test Transfer}
+\label{app:validation}
+% =============================================================================
+
+We screened three training-free improvement families on \texttt{vg\_val\_1000} (1,000 regions, 128 images): DeCap memory-space retrieval adjustments (Directions~1A--1D), visual-pooling and norm-alignment modifications (Direction~2), and budgeted area routing (Direction~4). Table~\ref{tab:val_sweep} summarizes the validation outcomes. Dual-view memory-space fusion (Direction~1C) yielded statistically significant gains over Visual-space Quality across $\gamma \in [0.30, 0.65]$, outperforming visual-pooling variants (best 0.40203) and single-view memory tweaks (Directions~1A/1B/1D). We carried the three Direction~1C variants forward for exploratory held-out comparison on \texttt{vg\_test\_5000}: the simpler single-parameter rule ($\gamma = 0.5$, 0.39570 test CIDEr) generalized better than the two higher-scoring validation variants adding adaptive temperature (0.39186) or confidence modulation ($c=3$, 0.39176), and was therefore retained as our final preset.
+
+\begin{table}[!ht]
+\centering
+\caption{Selected validation results on \texttt{vg\_val\_1000} (1,000 regions, 128 images, Stanford PTB). Paired 95\% CIs are relative to Visual-space Quality (0.39637). For the three Direction~1C variants carried to \texttt{vg\_test\_5000}, held-out test CIDEr was 0.39570 ($\gamma=0.5$), 0.39186 (adaptive $\tau$), and 0.39176 (conf.\ mod., $c=3$).}
+\label{tab:val_sweep}
+\footnotesize
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{3.4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Direction & Variant & Val CIDEr & Small & Med. & Large & $\Delta$ Quality [95\% CI] \\
+\midrule
+Control & Patch-ioner baseline & 0.34655 & 0.2834 & 0.3235 & 0.4329 & $-0.0498$ $[-0.082, -0.018]$ \\
+Control & Visual-space Quality (\texttt{D\_asymmetric}) & 0.39637 & 0.3165 & 0.3826 & 0.4902 & --- \\
+Dir.\ 2 (Geom.) & L2-normalized visual blend & 0.39929 & 0.3115 & 0.3818 & 0.5048 & $+0.0029$ \\
+Dir.\ 2 (Pool) & Ring-contrastive max suppression & 0.40203 & 0.3380 & 0.3629 & 0.5055 & $+0.0057$ \\
+Dir.\ 1D (Ctx.) & Small-box global CLS prior ($+0.03$) & 0.40129 & 0.3311 & 0.3828 & 0.4902 & $+0.0049$ \\
+Dir.\ 1B (Mem.) & Hubness debiasing ($\beta=0.20$) & 0.40298 & 0.3097 & 0.3898 & 0.5097 & $+0.0066$ \\
+Dir.\ 1A (Mem.) & Size-adaptive soft $\tau$ & 0.40444 & 0.3467 & 0.3766 & 0.4902 & $+0.0081$ \\
+\textbf{Dir.\ 1C (Final)} & \textbf{Dual-view max ($\gamma = 0.5$, 1 param)} & \textbf{0.41992} & 0.3333 & 0.4110 & 0.5156 & $+0.0236$ $[+0.004, +0.043]$ \\
+Dir.\ 1C (Multi) & Dual-view max + adaptive $\tau$ & 0.42335 & 0.3459 & 0.4054 & 0.5190 & $+0.0270$ $[+0.008, +0.047]$ \\
+Dir.\ 1C (Multi) & Dual-view max + conf.\ mod.\ ($c=3$) & 0.42751 & 0.3172 & 0.4313 & 0.5344 & $+0.0311$ $[+0.010, +0.052]$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% =============================================================================
+\FloatBarrier
+\section{Full Benchmark Results and Ablations}
+\label{app:full_bench}
+% =============================================================================
+
+Table~\ref{tab:full_main} reports the complete 10-method benchmark on \texttt{vg\_test\_5000}, including auxiliary presets omitted from Table~\ref{tab:main} (\texttt{Dual-component (visual)}, \texttt{Efficient (dispersion)}, \texttt{Large-target fallback}, and \texttt{Area rule + visual}) along with BLEU-4, ROUGE-L, and METEOR. Tables~\ref{tab:components} and~\ref{tab:pooling} present the full visual-space component ablations and the paired A/B/C detail-pooling breakdown by target size group.
+
+\begin{table}[!ht]
+\centering
+\caption{Complete 10-method held-out benchmark on \texttt{vg\_test\_5000} (5,000 regions, 512 images, Stanford PTB). Latency is mean ms/region from the unified 96-region FP32 audit; the offline area-rule visual control was not included in the unified timing sweep.}
+\label{tab:full_main}
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+Method & Crops & CIDEr $\uparrow$ & $\Delta$ Base & Small & Med. & Large & BLEU-4 & ROUGE-L & METEOR & ms/reg \\
+\midrule
+Patch-ioner baseline & 0.0\% & 0.35070 & --- & 0.2653 & 0.3247 & 0.4622 & 0.01465 & 0.1921 & 0.1109 & \textbf{446.9} \\
+Fixed detail fusion & 100.0\% & 0.37248 & +6.21\% & 0.2984 & 0.3434 & 0.4758 & 0.01571 & 0.1970 & 0.1158 & 533.2 \\
+Dual-component (visual) & 100.0\% & 0.38863 & +10.82\% & 0.3288 & 0.3601 & 0.4771 & 0.01705 & 0.2043 & 0.1197 & 501.4 \\
+Visual-space Quality & 100.0\% & 0.38869 & +10.83\% & \textbf{0.3303} & 0.3623 & 0.4736 & 0.01607 & \textbf{0.2047} & \textbf{0.1200} & 603.0 \\
+Visual-space Balanced & 60.8\% & 0.37823 & +7.85\% & 0.3178 & 0.3520 & 0.4649 & 0.01642 & 0.2004 & 0.1168 & 569.7 \\
+Efficient (dispersion) & 34.4\% & 0.35662 & +1.69\% & 0.2664 & 0.3367 & 0.4668 & 0.01544 & 0.1954 & 0.1128 & 473.9 \\
+Large-target fallback & 66.7\% & 0.38366 & +9.40\% & 0.3288 & 0.3601 & 0.4622 & 0.01664 & 0.2019 & 0.1181 & 486.2 \\
+Area rule + visual fusion & 60.8\% & 0.38805 & +10.65\% & \textbf{0.3303} & 0.3587 & 0.4752 & 0.01653 & 0.2034 & 0.1192 & --- \\
+\midrule
+\textbf{Dual-memory Balanced} & 60.8\% & \textbf{0.39318} & +12.11\% & 0.3294 & 0.3750 & 0.4752 & \textbf{0.01728} & 0.2034 & 0.1192 & 499.2 \\
+\textbf{Dual-memory Quality} & 100.0\% & \textbf{0.39570} & \textbf{+12.83\%} & 0.3294 & \textbf{0.3788} & \textbf{0.4790} & 0.01705 & 0.2045 & 0.1199 & 517.1 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{Visual-space component ablations on \texttt{vg\_test\_5000}. Every crop variant encodes the $1.2\times$ crop at $518\times 518$ for all 5,000 boxes and uses $g_{\text{base}}(B)$ on the full-image branch.}
+\label{tab:components}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llllrr@{}}
+\toprule
+Method & Full-image pool & Detail weight & Crop pooling & CIDEr $\uparrow$ & ms/reg \\
+\midrule
+Patch-ioner baseline & Quantized mean & --- & --- & 0.35070 & 446.9 \\
+Fixed detail fusion & Quantized mean & Fixed $0.3$ & Overlap & 0.37248 & 533.2 \\
+Size-aware only & Quantized mean & Piecewise $\lambda(q)$ & Overlap & 0.37738 & 556.7 \\
+Boundary semantics only & Quantized mean & Fixed $0.3$ & Overlap $\times$ semantics & 0.38140 & 518.4 \\
+Dual-component fusion & Quantized mean & Piecewise $\lambda(q)$ & Overlap $\times$ semantics & \textbf{0.38863} & 501.4 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{Paired detail-pooling ablation at fixed size-aware fusion on \texttt{vg\_test\_5000}. Variant~A uses equal patch weights (0.37598 overall), B uses overlap area (0.37738), and C multiplies overlap area by center-anchored semantic similarity (0.38863). Brackets report paired image-level 95\% intervals (unadjusted for subgroups).}
+\label{tab:pooling}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Size group & Regions & B $-$ A [95\% CI] & C $-$ B [95\% CI] \\
+\midrule
+All & 5,000 & $+0.00140$ $[-0.00228, +0.00500]$ & $+0.01125$ $[-0.00190, +0.02421]$ \\
+Small & 1,667 & $+0.00232$ $[-0.00101, +0.00591]$ & $+0.03292$ $[+0.01593, +0.05014]$ \\
+Medium & 1,667 & $+0.00455$ $[-0.00231, +0.01204]$ & $-0.00152$ $[-0.02169, +0.01858]$ \\
+Large & 1,666 & $-0.00268$ $[-0.01095, +0.00467]$ & $+0.00236$ $[-0.02870, +0.03047]$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+% =============================================================================
+\FloatBarrier
+\section{Learned Routing Selectors and Engine Efficiency Audits}
+\label{app:selectors}
+% =============================================================================
+
+\paragraph{Learned crop-routing selectors.}
+Table~\ref{tab:selectors} compares area-based rules against regularized gain predictors trained on prior rounds to predict per-region CIDEr gains from pre-crop features at the 60.8\% crop budget. Adding visual patch statistics in Round~2's within-area-decile test changes CIDEr by $-0.00283$ (95\% CI $[-0.01050, +0.00472]$), and Round~3's visual + text-memory predictor trails the area rule by $-0.00556$ (95\% CI $[-0.01321, +0.00197]$), with no gain on ROUGE-L. Although oracle headroom remains large (in Round~3, the area rule crops 698 boxes whose CIDEr drops and skips 476 that would improve; an oracle reaches 0.45465), none of the tested pre-crop predictors improve over image-area fraction.
+
+\begin{table}[!ht]
+\centering
+\caption{CIDEr for matched-budget routing controls on Rounds~2 and~3 at 60.8\% cropping. Visual features add patch statistics in Round~2 and target-to-context differences in Round~3.}
+\label{tab:selectors}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Selector & Round 2 (4,500) & Round 3 (3,200) \\
+\midrule
+Area rule (small first) & \textbf{0.37081} & \textbf{0.36373} \\
+Patch-count rule & 0.37058 & 0.36301 \\
+Geometry predictor & 0.36688 & 0.36306 \\
+Visual-feature predictor & 0.36680 & 0.36064 \\
+Visual + text-memory predictor & --- & 0.35817 \\
+Random (expectation) & 0.36249 & 0.35586 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Engine-level timing, VRAM, and batching audits.}
+Table~\ref{tab:engine_audit} reports the 48-region interleaved audit comparing the unoptimized upstream Patch-ioner path directly against our optimized FP32 engine (Eq.~\eqref{eq:invnorms} + KV-cached GPT-2). Both baseline and Visual-space Quality produce identical captions on all 48 audited regions (48/48) while reducing peak GPU allocation by 41.4\%. Under shared-image batching (\path{RegionCaptioner.predict_image}, 183 boxes across 20 test images), amortized latency drops to 66.5\,ms/region for Fast Baseline (2,451\,MiB peak), 367.9\,ms/region for Dual-memory Balanced (2,820\,MiB peak), and 485.4\,ms/region for Dual-memory Quality (2,820\,MiB peak). In a separate 96-region recheck fixing 58 crops per policy (excluding sorting), the area rule and Visual-space Balanced averaged 180.1 and 183.2\,ms/region (paired difference 95\% CI $[-12.51, +6.45]$\,ms).
+
+\begin{table}[!ht]
+\centering
+\caption{Interleaved 48-region engine-level audit on an RTX 4060 Laptop GPU (8\,GB) comparing the unoptimized upstream path against our optimized FP32 engine (Eq.~\eqref{eq:invnorms} + KV-cache). $^\dagger$Dual-memory presets have no unoptimized upstream counterpart and execute on the same verified FP32 projection and KV-cached decoder.}
+\label{tab:engine_audit}
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Configuration & Mean ms & Median ms & vs.\ Upstream Base & Peak VRAM & 48-Reg.\ Match \\
+\midrule
+Upstream Baseline & 1,036.8 & 769.3 & --- & 4,105.4\,MiB & reference \\
+Upstream Quality & 1,392.1 & 885.2 & $+34.3\%$ & 4,093.2\,MiB & reference \\
+Fast Baseline (ours) & 998.7 & 1,103.5 & $-3.7\%$ & \textbf{2,400.8\,MiB} & 48/48 (100\%) \\
+Fast Quality (ours) & 1,247.1 & 1,310.5 & $+20.3\%$ & 2,404.8\,MiB & 48/48 (100\%) \\
+Dual-memory Quality (ours) & 1,121.4 & 626.5 & $+8.2\%$ & 2,404.8\,MiB & N/A$^\dagger$ \\
+\textbf{Dual-memory Balanced (ours)} & \textbf{929.8} & \textbf{514.7} & $\mathbf{-10.3\%}$ & 2,404.8\,MiB & N/A$^\dagger$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\end{document}

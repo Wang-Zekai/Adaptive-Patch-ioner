@@ -1,0 +1,92 @@
+{
+  "fan": {
+    "region_id": "2356028:2857347",
+    "image_id": 2356028,
+    "image_path": "images/2356028.jpg",
+    "bbox_xywh": [
+      131.0,
+      300.0,
+      37.0,
+      28.0
+    ],
+    "image_size": [
+      333,
+      500
+    ],
+    "area_pct": 0.62,
+    "references": [
+      "Fan sitting on floor."
+    ],
+    "methods": {
+      "baseline": {
+        "caption": "a bed and a bed in a room .",
+        "crop": false
+      },
+      "current_best": {
+        "caption": "a bed and chair in a room with a white fan .",
+        "crop": true
+      },
+      "quality": {
+        "caption": "a room with a chair , table , clock and a fan .",
+        "crop": true
+      },
+      "balanced": {
+        "caption": "a room with a chair , table , clock and a fan .",
+        "crop": true
+      },
+      "dual_memory_quality": {
+        "caption": "a room with a chair , table , and a clock .",
+        "crop": true
+      },
+      "dual_memory_balanced": {
+        "caption": "a room with a chair , table , and a clock .",
+        "crop": true
+      }
+    }
+  },
+  "stop": {
+    "region_id": "2407820:323569",
+    "image_id": 2407820,
+    "image_path": "images/2407820.jpg",
+    "bbox_xywh": [
+      247.0,
+      108.0,
+      120.0,
+      227.0
+    ],
+    "image_size": [
+      375,
+      500
+    ],
+    "area_pct": 14.53,
+    "references": [
+      "A stop sign."
+    ],
+    "methods": {
+      "baseline": {
+        "caption": "a stop sign next to a building covered in graffiti .",
+        "crop": false
+      },
+      "current_best": {
+        "caption": "a building has a decorative design on the side of it .",
+        "crop": true
+      },
+      "quality": {
+        "caption": "a building has a decorative design on the side of it .",
+        "crop": true
+      },
+      "balanced": {
+        "caption": "a stop sign next to a metal wall in an alley .",
+        "crop": false
+      },
+      "dual_memory_quality": {
+        "caption": "a building has a decorative design on the side of it .",
+        "crop": true
+      },
+      "dual_memory_balanced": {
+        "caption": "a stop sign next to a metal wall in an alley .",
+        "crop": false
+      }
+    }
+  }
+}

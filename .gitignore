@@ -23,3 +23,13 @@ __pycache__/
 *.pt
 *.safetensors
 *.log
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc

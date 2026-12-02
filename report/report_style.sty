@@ -1,0 +1,88 @@
+% Clean conference-style report layout (course report styling)
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{report_style}[2026/12/02 Course Report Style]
+
+% Page geometry (5.5in x 9in text block on US Letter)
+\RequirePackage[
+  letterpaper,
+  textwidth=5.5in,
+  textheight=9.0in,
+  top=1.0in,
+  headheight=12pt,
+  headsep=20pt,
+  footskip=30pt,
+  centering
+]{geometry}
+
+% Typography: crisp Times Roman for text and math
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{newtxtext}
+\RequirePackage{newtxmath}
+\RequirePackage{microtype}
+
+% Zero paragraph indentation with clean paragraph spacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.5pt}
+\renewcommand{\baselinestretch}{1.02}
+
+% Running header with thin horizontal rule
+\RequirePackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Multimodal Learning Course Report}}
+\fancyhead[R]{\small\textsc{Peking University}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Section headings: flush-left small caps
+\RequirePackage{titlesec}
+\titleformat{\section}{\large\scshape\raggedright}{\thesection}{0.9em}{}
+\titleformat{\subsection}{\normalsize\scshape\raggedright}{\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}{\normalsize\scshape\raggedright}{\thesubsubsection}{0.8em}{}
+\titlespacing*{\section}{0pt}{1.1ex plus 0.4ex minus 0.2ex}{0.5ex plus 0.2ex}
+\titlespacing*{\subsection}{0pt}{0.9ex plus 0.3ex minus 0.2ex}{0.35ex plus 0.15ex}
+\titlespacing*{\subsubsection}{0pt}{0.7ex plus 0.2ex minus 0.1ex}{0.25ex plus 0.1ex}
+
+% Title block: flush-left small-caps title + flush-left bold authors
+\makeatletter
+\renewcommand{\maketitle}{%
+  \thispagestyle{fancy}%
+  \vbox{%
+    \hsize\textwidth
+    \linewidth\hsize
+    \vskip 0.08in
+    {\LARGE\scshape\raggedright \@title\par}%
+    \vskip 0.18in
+    \begin{flushleft}%
+      \@author
+    \end{flushleft}%
+    \vskip 0.18in
+  }%
+}
+\makeatother
+
+% Abstract: centered small-caps heading + 0.5in side indents
+\renewenvironment{abstract}{%
+  \vskip 0.04in
+  \centerline{\large\scshape Abstract}%
+  \vspace{-0.4ex}%
+  \begin{list}{}{%
+    \setlength{\leftmargin}{0.45in}%
+    \setlength{\rightmargin}{0.45in}%
+    \setlength{\topsep}{4pt}%
+    \setlength{\partopsep}{0pt}%
+    \setlength{\parsep}{4pt}%
+  }\item\relax\small
+}{%
+  \end{list}%
+  \vskip 0.10in
+}
+
+% Float and caption spacing
+\RequirePackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=5pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 3pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}

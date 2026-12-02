@@ -27,7 +27,7 @@ Held-out Visual Genome evaluation on 5,000 regions in 512 images (Stanford PTB t
 ![Quality and online inference time on the test set](figures/quality_latency.svg)
 
 - [Unified test results (CSV)](results/main_results.csv) · [Dual-memory ablation CSV](results/dual_memory_results.csv) · [Validation ablations](results/ablation.csv)
-- [Timing & VRAM audit JSON](results/dual_memory_timing.json) · [Method protocol](docs/method.md) · [Equal-budget crop study](docs/crop_budget.md) · [Dual-memory fusion report](docs/dual_memory_fusion.md)
+- [Timing & VRAM audit JSON](results/dual_memory_timing.json) · [Method protocol](docs/method.md) · [Equal-budget crop study](docs/crop_budget.md) · [Dual-memory fusion report](docs/dual_memory_fusion.md) · [Course report (PDF)](report/Adaptive_Patch-ioner_Report.pdf)
 
 ## Setup
 
@@ -145,7 +145,8 @@ Adaptive-Patch-ioner/
 ├── experiments/         Data preparation, search, evaluation, and reporting
 ├── results/             Published result tables and locally generated benchmark outputs
 ├── figures/             Published quality–latency plot
-└── docs/                Method and evaluation details
+├── docs/                Method and evaluation details
+└── report/              Final LaTeX course report, vector figures, and compiled PDF
 ```
 
 ### Configuration files
@@ -224,6 +225,7 @@ Adaptive-Patch-ioner/
 | [`docs/method.md`](docs/method.md) | Describes the fusion method, frozen presets, data splits, and evaluation protocol. |
 | [`docs/crop_budget.md`](docs/crop_budget.md) | Documents equal-budget crop selection comparisons across three independent Visual Genome samples. |
 | [`docs/dual_memory_fusion.md`](docs/dual_memory_fusion.md) | Documents dual-view memory-space fusion, validation ablations, held-out test results, and acceleration benchmarks. |
+| [`report/Adaptive_Patch-ioner_Report.pdf`](report/Adaptive_Patch-ioner_Report.pdf) | Final compiled 13-page course report (LaTeX source in [`report/main.tex`](report/main.tex), figure script in [`report/generate_figures.py`](report/generate_figures.py)). |
 
 Setup and data preparation create `upstream/`, `assets/`, and `data/` locally. Experiment-generated predictions and caches are written under `results/`. User-selected single runs can write to `runs/`. These generated files are covered by `.gitignore`.
 
